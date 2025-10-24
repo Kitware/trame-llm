@@ -1,6 +1,7 @@
 .DS_Store
 node_modules
 .venv
+.env
 
 # local env files
 .env.local

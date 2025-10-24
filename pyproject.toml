@@ -7,8 +7,12 @@ authors = [
 ]
 dependencies = [
     "trame_client>=3.10",
+    "trame_vuetify",
+    "fastmcp>=2.12",
+    "openai>=1",
+    "python-dotenv",
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 readme = "README.rst"
 license = {text = "Apache Software License"}
 keywords = ["Python", "Interactive", "Web", "Application", "Framework"]
@@ -24,18 +28,17 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-app = [
-    "pywebview",
-]
-jupyter = [
-    "jupyterlab",
-]
 dev = [
     "pre-commit",
     "ruff",
     "pytest >=6",
     "pytest-cov >=3",
     "nox",
+]
+examples = [
+    "trame",
+    "vtk",
+    "trame-vtk",
 ]
 
 [build-system]
@@ -45,8 +48,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build]
 include = [
-  "/src/trame/**/*.py",
-  "/src/trame_llm/**/*.py",
+  "/src/**/*.py",
   "/src/trame_llm/**/*.js",
   "/src/trame_llm/**/*.css",
 ]
@@ -87,6 +89,9 @@ ignore = [
     "PLR09",   # Too many <...>
     "PLR2004", # Magic value used in comparison
     "ISC001",  # Conflicts with formatter
+     "SIM117", # allow nested with
+     "RUF012",
+     "T201", # Need to remove!!!
 ]
 isort.required-imports = []
 
@@ -103,7 +108,3 @@ version_variables = [
 ]
 
 build_command = "uv build"
-
-[semantic_release.publish]
-dist_glob_patterns = ["dist/*"]
-upload_to_vcs_release = true

@@ -18,17 +18,17 @@ Install the application/library
     pip install trame-llm
 
 
-Developement setup
+Development setup
 ----------------------------------------
 
-We recommend using uv for setting up and managing a virtual environement for your development.
+We recommend using uv for setting up and managing a virtual environment for your development.
 
 .. code-block:: console
 
     # Create venv and install all dependencies
     uv sync --all-extras --dev
 
-    # Activate environement
+    # Activate environment
     source .venv/bin/activate
 
     # Install commit analysis
@@ -37,16 +37,6 @@ We recommend using uv for setting up and managing a virtual environement for you
 
     # Allow live code edit
     uv pip install -e .
-
-
-Build and install the Vue components
-
-.. code-block:: console
-
-    cd vue-components
-    npm i
-    npm run build
-    cd -
 
 For running tests and checks, you can run ``nox``.
 

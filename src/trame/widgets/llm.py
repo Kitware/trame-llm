@@ -1,4 +1,4 @@
-from trame_llm.widgets.llm import *
+from trame_llm.widgets.llm import *  # noqa: F403
 
 
 def initialize(server):
