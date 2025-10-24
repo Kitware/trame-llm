@@ -1,4 +1,5 @@
-from trame.app import asynchronous
+from trame_common.exec import asynchronous
+
 from trame.widgets import client, html
 from trame.widgets import vuetify3 as v3
 from trame_llm.core import ProgressType
