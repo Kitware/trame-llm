@@ -1,0 +1,42 @@
+# ParaView Lite with LLM
+
+This example expect that you have ParaView 6 installed on your system.
+
+Since ParaView Python does not come with SSL, the regular venv setup can not be
+used. Instead, you will have to rely on conda to install ParaView and
+ParaView-trame-components.
+
+## Conda setup
+
+```
+conda create --name pv-llm python=3.12
+conda activate pv-llm
+conda install -y paraview-trame-components
+pip install . # you can use -e for development
+```
+
+Then you can run the example
+
+```
+python ./examples/pv-lite/lite-llm.py
+```
+
+## venv setup [not working because of SSL]
+
+First you need to create a virtual environment with both ParaView trame
+components and trame-llm.
+
+```sh
+uv venv -p 3.12 .pv-venv
+source .pv-venv/bin/activate
+uv pip install paraview-trame-components . # "." is for trame-llm since it is not published yet
+```
+
+To run the example you will need to use `pvpython` like illustrated below.
+
+```
+export PVPYTHON=/Applications/ParaView-6.0.1.app/Contents/bin/pvpython
+export VENV=$PWD/.pv-venv
+
+$PVPYTHON --venv $VENV ./examples/pv-lite/lite-llm.py
+```

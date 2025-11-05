@@ -2,8 +2,8 @@ import re
 
 import vtk
 
-from trame.app import TrameApp, asynchronous
-from trame.decorators import change, life_cycle
+from trame.app import TrameApp
+from trame.decorators import change
 from trame.ui.vuetify3 import SinglePageLayout
 from trame.widgets import llm
 from trame.widgets import vtk as vtkw
@@ -110,10 +110,6 @@ class ConeAI(TrameApp):
         self.llm_client.register_mcp(MCPController(self))
 
         self._build_ui()
-
-    @life_cycle.server_ready
-    def on_ready(self, **_):
-        asynchronous.create_task(self.llm_client.initialize())
 
     @change("resolution")
     def _on_resolution_change(self, resolution, **_):
