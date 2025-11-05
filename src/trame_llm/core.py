@@ -142,9 +142,16 @@ class LLMClient:
         self._tool_name_2_mcp = {}
         self.config = LLMConfig()
         self._progress_handler = None
+        self.is_initialized = False
 
     def register_mcp(self, controller):
-        self._mcps.append(FastMCP(**controller.mcp))
+        config = controller.mcp
+        resources = config.pop("resources", {})
+        mcp = FastMCP(**config)
+        if resources:
+            for k, v in resources.items():
+                mcp.resource(k)(v)
+        self._mcps.append(mcp)
 
     @property
     def tools(self):
@@ -157,8 +164,12 @@ class LLMClient:
         if self._progress_handler is not None:
             self._progress_handler(msg_type, msg)
 
-    async def initialize(self):
+    async def initialize(self, **_):
         """Initialize LLM client based on configuration"""
+        if self.is_initialized:
+            return
+
+        self.is_initialized = True
         self.config.load()
         provider = self.config.active_provider
 

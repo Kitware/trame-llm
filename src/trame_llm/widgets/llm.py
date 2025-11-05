@@ -10,7 +10,7 @@ __all__ = [
     "Chat",
 ]
 
-BOTTOM_RIGHT = "`position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
+BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
 
 
 # Expose your vue component(s)
@@ -98,6 +98,12 @@ class Chat(v3.VCard):
         self.state.setdefault(self.is_recording_name, False)
 
         self.state.change(self.is_recording_name)(self._on_recording_change)
+
+        if self.llm_client:
+            if self.server.running:
+                asynchronous.create_task(self.llm_client.initialize())
+            else:
+                self.ctrl.on_server_ready.add_task(self.llm_client.initialize)
 
         with self:
             client.ClientStateChange(
