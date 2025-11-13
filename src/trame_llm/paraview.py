@@ -1,3 +1,5 @@
+from contextlib import suppress
+
 from paraview import servermanager, simple
 
 PXM = servermanager.ProxyManager()
@@ -157,10 +159,17 @@ class ParaViewMCP:
 
         result = {}
         for n in proxy.ListProperties():
-            v = getattr(proxy, n)
-            if hasattr(v, "GetData"):
-                v = v.GetData()
-            result[n] = v
+            with suppress(AttributeError):
+                v = getattr(proxy, n)
+                if hasattr(v, "GetData"):
+                    v = v.GetData()
+
+                if hasattr(v, "IsA"):
+                    name = self.get_proxy_name(v)
+                    v = v.GetXMLLabel() if name is None else name
+
+                result[n] = v
+
         return result
 
     def update_integer_property(
