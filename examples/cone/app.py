@@ -135,6 +135,7 @@ class ConeAI(TrameApp):
                     ctx_name="view",
                 ):
                     llm.Chat(
+                        app_name="cone_demo",
                         enabled_message_types=[
                             ProgressType.REQUEST,
                             # ProgressType.USER,

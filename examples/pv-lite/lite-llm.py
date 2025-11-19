@@ -1,4 +1,3 @@
-from paraview import simple
 from ptc.apps.lite import Lite
 
 from trame.widgets import llm
@@ -18,8 +17,8 @@ from trame_llm.paraview import ParaViewMCP
 #     restrict_to_data_directory=True,
 # )
 
-simple.Cone()
-simple.Show()
+# simple.Cone()
+# simple.Show()
 
 # -----------------------------------------------------------------------------
 # Lite Application setup
@@ -31,6 +30,7 @@ llm_client.register_mcp(ParaViewMCP(app))
 
 with app.ui:
     llm.Chat(
+        app_name="paraview",
         enabled_message_types=[
             ProgressType.REQUEST,
             # ProgressType.USER,

@@ -18,6 +18,7 @@ MSG_STYLES = {
         "color": "blue-lighten-3",
         "class": "mb-1 mr-2",
         "border": "start",
+        "can_replay": True,
     },
     "user": {
         "icon": "mdi-account",
