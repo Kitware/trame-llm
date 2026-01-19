@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from trame_common.exec import asynchronous
@@ -246,7 +246,7 @@ class Chat(v3.VCard):
         self._active_msg_types = set(value)
 
     def save(self):
-        now = datetime.now(UTC)
+        now = datetime.now()
         new_name = now.strftime("%a %d %b %Y, %I:%M%p")
         self.state[self.previous_chats_name][new_name] = self.state[self.history_name]
         self.llm_history_file.write_text(
