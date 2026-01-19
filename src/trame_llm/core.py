@@ -74,8 +74,26 @@ MSG_STYLES = {
         "class": "mb-1 ml-2",
         "border": "end",
     },
+    "incomplete": {
+        "icon": "mdi-chat-processing-outline",
+        "color": "orange-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
     "error": {
         "icon": "mdi-alert",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "refusal": {
+        "icon": "mdi-account-remove",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "max-iteration": {
+        "icon": "mdi-refresh-auto",
         "color": "red-lighten-3",
         "class": "mb-1 ml-2",
         "border": "end",
@@ -95,6 +113,9 @@ class ProgressType(Enum):
     RESULT = "result"
     COMPLETE = "complete"
     ERROR = "error"
+    INCOMPLETE = "incomplete"
+    LLM_REFUSAL = "refusal"
+    MAX_ITERATION = "max-iteration"
 
     @property
     def style(self):
@@ -135,7 +156,7 @@ class LLMConfig:
 
 
 class LLMClient:
-    def __init__(self):
+    def __init__(self, max_iteractions=5):
         """Initialize the LLM client with MCP integration"""
         self.openai_client = None
         self._available_tools = []
@@ -144,6 +165,15 @@ class LLMClient:
         self.config = LLMConfig()
         self._progress_handler = None
         self.is_initialized = False
+        self._max_iteractions = max_iteractions
+
+    @property
+    def max_iteractions(self):
+        return self._max_iteractions
+
+    @max_iteractions.setter
+    def max_iteractions(self, value):
+        self._max_iteractions = value
 
     def register_mcp(self, controller):
         config = controller.mcp
@@ -214,14 +244,14 @@ class LLMClient:
         self._available_tools = [
             {
                 "type": "function",
-                "function": {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "parameters": tool.inputSchema,
-                },
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.inputSchema,
             }
             for tool in available_tools
         ]
+
+        # print(json.dumps(self.tools, indent=2))
 
     async def call_mcp_tool(self, tool_name, arguments):
         """Call an MCP tool using on-demand server"""
@@ -234,6 +264,37 @@ class LLMClient:
             return f"No MCP found for tool {tool_name}"
         except Exception as e:
             return f"Error calling tool {tool_name}: {e!s}"
+
+    def log_response(self, response):
+        error = response.error
+        incomplete = response.incomplete_details
+        # completed, failed, in_progress, cancelled, queued, incomplete
+        status = response.status
+
+        if error:
+            self._progress(
+                ProgressType.ERROR, f"[{status}::{error.code}]: {error.message}"
+            )
+            return
+
+        if incomplete:
+            self._progress(ProgressType.INCOMPLETE, f"[{status}]: {incomplete.reason}")
+            return
+
+        for resp_msg in response.output:
+            msg_type = resp_msg.type
+
+            if msg_type == "function_call":
+                self._progress(ProgressType.MCP_SELECTION, f"Calling: {resp_msg.name}")
+            elif msg_type == "message":
+                for content in resp_msg.content:
+                    self._progress(ProgressType.LLM_RESPONSE, content.text)
+            else:
+                print("~" * 60)
+                print(f"{msg_type=}")
+                print("~" * 60)
+                print(resp_msg)
+                print("~" * 60)
 
     async def process_prompt(self, user_message):
         """Process a command and return structured results for Trame integration"""
@@ -250,47 +311,68 @@ class LLMClient:
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
             # Call LLM API (OpenAI-compatible)
-            response = await self.openai_client.chat.completions.create(
-                messages=[{"role": "user", "content": user_message}],
+            previous_response_id = None
+            response = await self.openai_client.responses.create(
+                input=user_message,
                 model=self.config.model,
+                previous_response_id=previous_response_id,
+                instructions="You are a helpful assistant with several tools to help perform the query.",
                 tools=self.tools,
-                tool_choice="auto",
             )
 
-            # Extract message from response
-            message = response.choices[0].message
+            iteration = 0
+            while iteration < self._max_iteractions:
+                iteration += 1
 
-            # Handle tool calls
-            if message.tool_calls:
-                # Step 4: MCP processing tools
-                self._progress(
-                    ProgressType.MCP_SELECTION,
-                    f"MCP processing {len(message.tool_calls)} tool",
-                )
+                self.log_response(response)
 
-                for i, tool_call in enumerate(message.tool_calls):
-                    tool_name = tool_call.function.name
-                    arguments = json.loads(tool_call.function.arguments)
+                function_calls = [
+                    item
+                    for item in response.output
+                    if hasattr(item, "type") and item.type == "function_call"
+                ]
 
-                    self._progress(
-                        ProgressType.TOOL,
-                        f"Calling tool {i + 1}/{len(message.tool_calls)}: {tool_name}",
+                # If no function calls, we are done
+                if not function_calls:
+                    return
+
+                # Process ALL function calls from this iteration
+                function_outputs = []
+                for fc_item in function_calls:
+                    tool_name = fc_item.name
+                    arguments = json.loads(fc_item.arguments)
+                    mcp_result = await self.call_mcp_tool(tool_name, arguments)
+                    output = json.dumps(mcp_result.structured_content)
+                    if mcp_result.is_error:
+                        self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                    else:
+                        for msg in mcp_result.content:
+                            self._progress(ProgressType.MCP, msg.text)
+
+                    # Collect the function call output
+                    function_outputs.append(
+                        {
+                            "type": "function_call_output",
+                            "call_id": fc_item.call_id,
+                            "output": output,
+                        }
                     )
 
-                    # Call MCP tool
-                    mcp_result = await self.call_mcp_tool(tool_name, arguments)
+                # Keep iterating
+                previous_response_id = response.id
+                response = await self.openai_client.responses.create(
+                    previous_response_id=previous_response_id,
+                    input=function_outputs,
+                    model=self.config.model,
+                    tools=self.tools,
+                )
 
-                    if not mcp_result.is_error:
-                        self._progress(ProgressType.MCP, mcp_result.content[0].text)
-                    else:
-                        self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+            # We reach the max iterations
+            self._progress(
+                ProgressType.MAX_ITERATION,
+                f"We reached the limit of iterations ({self._max_iteractions}).",
+            )
+            self.log_response(response)
 
-                    self._progress(ProgressType.RESULT, f"Tool {tool_name} completed")
-
-            # Step 5: Final result
-            self._progress(ProgressType.COMPLETE, "Processing complete")
-
-            if message.content:
-                self._progress(ProgressType.LLM_RESPONSE, message.content)
         except Exception as e:
             self._progress(ProgressType.ERROR, str(e))

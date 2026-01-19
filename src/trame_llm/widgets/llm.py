@@ -17,7 +17,6 @@ __all__ = [
 BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
 
 
-# Expose your vue component(s)
 class Chat(v3.VCard):
     _instance_count = 0
 

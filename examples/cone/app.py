@@ -106,7 +106,7 @@ class ConeAI(TrameApp):
         self.viz = ConeVisualization()
 
         # Setup LLM
-        self.llm_client = LLMClient()
+        self.llm_client = LLMClient(max_iteractions=5)
         self.llm_client.register_mcp(MCPController(self))
 
         self._build_ui()
@@ -139,15 +139,18 @@ class ConeAI(TrameApp):
                         enabled_message_types=[
                             ProgressType.REQUEST,
                             # ProgressType.USER,
-                            # ProgressType.LLM,
+                            ProgressType.LLM,
                             ProgressType.LLM_RESPONSE,
-                            # ProgressType.MCP_SELECTION,
+                            ProgressType.MCP_SELECTION,
                             ProgressType.MCP,
                             ProgressType.MCP_ERROR,
-                            # ProgressType.TOOL,
-                            # ProgressType.RESULT,
-                            # ProgressType.COMPLETE,
+                            ProgressType.TOOL,
+                            ProgressType.RESULT,
+                            ProgressType.COMPLETE,
                             ProgressType.ERROR,
+                            ProgressType.INCOMPLETE,
+                            ProgressType.LLM_REFUSAL,
+                            ProgressType.MAX_ITERATION,
                         ],
                         llm_client=self.llm_client,
                     )
