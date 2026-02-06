@@ -80,6 +80,8 @@ class ParaViewMCP:
                 self.update_integer_property,
                 self.update_float_property,
                 self.update_list_property,
+                self.update_string_property,
+                self.update_sub_property,
                 self.activate_proxy,
                 self.reset_camera,
                 self.focus_on,
@@ -124,30 +126,49 @@ class ParaViewMCP:
 
         return result
 
-    def create(self, proxy_name: str) -> str:
+    def create(self, proxy_name: str, input_proxy: str = None) -> dict:
         """
         Add or create a new source or filter into ParaView using one of the available sources or filters.
+        
+        Args:
+            proxy_name: Name of the source or filter to create (e.g., "StreamTracer", "Slice")
+            input_proxy: Optional name of proxy to use as Input. If not specified, uses active source.
+        
+        Returns:
+            dict with 'name' (created proxy name), 'type' (filter/source type), or 'error'
         """
         sources = self.list_available_sources()
         filters = self.list_available_filters()
 
+        # Resolve input proxy if specified
+        input_obj = None
+        if input_proxy:
+            input_obj = self.get_proxy_from_name(input_proxy)
+            if input_obj is None:
+                return {"error": f"Could not find input proxy '{input_proxy}'"}
+
         name = self.match_name(proxy_name, list(sources.keys()))
         if name:
-            getattr(simple, name)()
+            proxy = getattr(simple, name)()
             self.pipeline_changed()
             simple.Show()
             self.reset_camera()
-            return f"Created the {name} from ParaView sources"
+            created_name = self.get_proxy_name(proxy)
+            return {"name": created_name, "type": name, "source": "sources"}
 
         name = self.match_name(proxy_name, list(filters.keys()))
         if name in filters:
-            getattr(simple, name)()
+            if input_obj:
+                proxy = getattr(simple, name)(Input=input_obj)
+            else:
+                proxy = getattr(simple, name)()
             self.pipeline_changed()
             simple.Show()
             self.reset_camera()
-            return f"Created the {name} from ParaView filters"
+            created_name = self.get_proxy_name(proxy)
+            return {"name": created_name, "type": name, "source": "filters"}
 
-        return f"The proxy {proxy_name} is not something that can be added or created inside ParaView."
+        return {"error": f"The proxy {proxy_name} is not something that can be added or created inside ParaView."}
 
     def list_properties(self, proxy_name: str | None) -> dict | str:
         """
@@ -174,118 +195,220 @@ class ParaViewMCP:
 
     def update_integer_property(
         self, property_name: str, property_value: int, proxy_name: str | None = None
-    ) -> str | None:
+    ) -> dict:
         """
         Update an integer based property using its given name and value using the currently active proxy.
         If the proxy name is not provided, the active proxy will be used.
+        
+        Returns:
+            dict with 'name' (proxy name), 'property', 'value', or 'error'
         """
         proxy = self.get_proxy_from_name(proxy_name)
         if proxy is None:
-            return "Please select a source or filter first."
+            return {"error": "Please select a source or filter first."}
 
         name = self.match_name(property_name, proxy.ListProperties())
         if name is None:
-            return f"Could not find {property_name} inside available properties {proxy.ListProperties()}"
+            return {"error": f"Could not find {property_name} inside available properties {proxy.ListProperties()}"}
 
         try:
             setattr(proxy, name, property_value)
             self.render()
-            return f"Updated {name} to {property_value}"
+            return {"name": self.get_proxy_name(proxy), "property": name, "value": property_value}
         except Exception as e:
-            return str(e)
+            return {"error": str(e)}
 
     def update_float_property(
         self, property_name: str, property_value: float, proxy_name: str | None = None
-    ) -> str | None:
+    ) -> dict:
         """
         Update a floating point based property using its given name and value using the currently active proxy.
         If the proxy name is not provided, the active proxy will be used.
+        
+        Returns:
+            dict with 'name' (proxy name), 'property', 'value', or 'error'
         """
         proxy = self.get_proxy_from_name(proxy_name)
         if proxy is None:
-            return "Please select a source or filter first."
+            return {"error": "Please select a source or filter first."}
 
         name = self.match_name(property_name, proxy.ListProperties())
         if name is None:
-            return f"Could not find {property_name} inside available properties {proxy.ListProperties()}"
+            return {"error": f"Could not find {property_name} inside available properties {proxy.ListProperties()}"}
 
         try:
             setattr(proxy, name, property_value)
             self.render()
-            return f"Updated {name} to {property_value}"
+            return {"name": self.get_proxy_name(proxy), "property": name, "value": property_value}
         except Exception as e:
-            return str(e)
+            return {"error": str(e)}
 
     def update_list_property(
         self,
         property_name: str,
         property_value: list[float],
         proxy_name: str | None = None,
-    ) -> str | None:
+    ) -> dict:
         """
         Update a array property using its given name and value using the currently active proxy.
         If the proxy name is not provided, the active proxy will be used.
+        
+        Returns:
+            dict with 'name' (proxy name), 'property', 'value', or 'error'
         """
         proxy = self.get_proxy_from_name(proxy_name)
         if proxy is None:
-            return "Please select a source or filter first."
+            return {"error": "Please select a source or filter first."}
 
         name = self.match_name(property_name, proxy.ListProperties())
         if name is None:
-            return f"Could not find {property_name} inside available properties {proxy.ListProperties()}"
+            return {"error": f"Could not find {property_name} inside available properties {proxy.ListProperties()}"}
 
         try:
             setattr(proxy, name, property_value)
             self.render()
-            return f"Updated {name} to {property_value}"
+            return {"name": self.get_proxy_name(proxy), "property": name, "value": property_value}
         except Exception as e:
-            return str(e)
+            return {"error": str(e)}
+
+    def update_string_property(
+        self, property_name: str, property_value: str, proxy_name: str | None = None
+    ) -> dict:
+        """
+        Update a string or enumeration property using its given name and value.
+        Use this for properties like SeedType, IntegrationDirection, etc.
+        If the proxy name is not provided, the active proxy will be used.
+        
+        Returns:
+            dict with 'name' (proxy name), 'property', 'value', or 'error'
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": "Please select a source or filter first."}
+
+        name = self.match_name(property_name, proxy.ListProperties())
+        if name is None:
+            return {"error": f"Could not find {property_name} inside available properties {proxy.ListProperties()}"}
+
+        try:
+            setattr(proxy, name, property_value)
+            self.render()
+            return {"name": self.get_proxy_name(proxy), "property": name, "value": property_value}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def update_sub_property(
+        self,
+        property_name: str,
+        sub_property_name: str,
+        sub_property_value: list[float] | float | int | str,
+        proxy_name: str | None = None,
+    ) -> dict:
+        """
+        Update a sub-property of a property object.
+        
+        Some ParaView properties are objects with their own sub-properties.
+        For example, StreamTracer has a SeedType property which is an object
+        with Center, Radius, and NumberOfPoints sub-properties.
+        
+        Use this to set properties like:
+        - SeedType.Center = [0.5, 0.9, 0.0]
+        - SeedType.Radius = 0.3
+        - SeedType.NumberOfPoints = 15
+        - SliceType.Origin = [0, 0, 0]
+        - SliceType.Normal = [1, 0, 0]
+        
+        Args:
+            property_name: The parent property name (e.g., "SeedType", "SliceType")
+            sub_property_name: The sub-property name (e.g., "Center", "Radius")
+            sub_property_value: The value to set
+            proxy_name: Optional proxy name, uses active if not provided
+        
+        Returns:
+            dict with 'name' (proxy name), 'property', 'sub_property', 'value', or 'error'
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": "Please select a source or filter first."}
+
+        name = self.match_name(property_name, proxy.ListProperties())
+        if name is None:
+            return {"error": f"Could not find {property_name} inside available properties {proxy.ListProperties()}"}
+
+        try:
+            parent_prop = getattr(proxy, name)
+            
+            # Check if sub-property exists and provide helpful feedback if not
+            if not hasattr(parent_prop, sub_property_name):
+                # Get current type/value of parent property for context
+                current_type = type(parent_prop).__name__
+                available_attrs = [a for a in dir(parent_prop) if not a.startswith('_') and not callable(getattr(parent_prop, a, None))]
+                
+                # For SeedType specifically, give actionable advice
+                if name == "SeedType":
+                    current_seed = str(parent_prop)
+                    return {"error": (f"Sub-property '{sub_property_name}' not available on SeedType. "
+                            f"Current SeedType is '{current_seed}'. "
+                            f"To use {sub_property_name}, first set SeedType to 'Point Cloud' using update_string_property. "
+                            f"Available seed types: 'Point Cloud', 'Line', 'High Resolution Line Source', 'Point Source'.")}
+                
+                return {"error": (f"Sub-property '{sub_property_name}' not found on {name}. "
+                        f"Current type: {current_type}. "
+                        f"Available sub-properties: {available_attrs[:10]}")}
+            
+            setattr(parent_prop, sub_property_name, sub_property_value)
+            simple.UpdatePipeline(proxy=proxy)
+            self.render()
+            return {"name": self.get_proxy_name(proxy), "property": name, "sub_property": sub_property_name, "value": sub_property_value}
+        except Exception as e:
+            return {"error": str(e)}
 
     def list_existing_proxies(self):
         """Return the list of names of  proxies that you can be activated"""
         proxies = PXM.GetProxiesInGroup("sources")
         return [key[0] for key in proxies]
 
-    def activate_proxy(self, proxy_name: str) -> str:
+    def activate_proxy(self, proxy_name: str) -> dict:
         """Activate a proxy from its name so you can edit or update its properties."""
         name = self.match_name(proxy_name, self.list_existing_proxies())
         if name is None:
-            return f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"
+            return {"error": f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"}
 
         proxy_to_activate = simple.FindSource(name)
         if proxy_to_activate:
             self.update_active(proxy_to_activate)
-            return f"Activated {name}"
+            return {"name": name, "activated": True}
 
         self.update_active(None)
-        return "Set the activated proxy to None"
+        return {"name": None, "activated": False}
 
-    def reset_camera(self) -> str:
+    def reset_camera(self) -> dict:
         """Reset the camera so everything in the view will become visible."""
         self.app.reset_camera()
-        return "re-center the visualization by resetting the camera"
+        return {"action": "reset_camera"}
 
-    def focus_on(self, proxy_name: str) -> str:
+    def focus_on(self, proxy_name: str) -> dict:
         """
         Focus the camera and visualization to a given proxy name that is part of the pipeline.
         This will also update the center of rotation to the center of that selected object.
         """
         name = self.match_name(proxy_name, self.list_existing_proxies())
         if name is None:
-            return f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"
+            return {"error": f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"}
 
         proxy_to_activate = simple.FindSource(name)
         if proxy_to_activate:
             view = simple.GetActiveView()
             bounds = proxy_to_activate.GetDataInformation().GetBounds()
             view.ResetCamera(*bounds, False, 0.9)
-            view.CenterOfRotation = [
+            center = [
                 0.5 * (bounds[0] + bounds[1]),
                 0.5 * (bounds[2] + bounds[3]),
                 0.5 * (bounds[4] + bounds[5]),
             ]
+            view.CenterOfRotation = center
             self.render()
-            return f"re-center the visualization to {name}"
+            return {"name": name, "action": "focus", "center": center, "bounds": list(bounds)}
 
         return self.reset_camera()
 
@@ -318,7 +441,7 @@ class ParaViewMCP:
         proxy_name: str | None = None,
         field_name: str | None = None,
         rgb: list[float] | None = None,
-    ) -> str:
+    ) -> dict:
         """
         Set the color to a proxy.
 
@@ -327,27 +450,31 @@ class ParaViewMCP:
         When an actual color is provided, we expect the rgb value as 3 floating points between 0 and 1.
         The LLM should convert color names like 'red', 'green', 'blue' to the floating points value for rgb before calling this tool.
         When a field name is provided instead of a color, the field_name parameter of this tool should be used instead of the rgb one.
+        
+        Returns:
+            dict with 'name' (proxy name), 'field' or 'rgb', or 'error'
         """
 
         print("update_color =>", f"'{proxy_name=}'", f"'{field_name=}'", f"'{rgb=}'")
         active_source = self.active_source
+        actual_proxy_name = proxy_name
         if proxy_name is not None:
             self.activate_proxy(proxy_name)
             if self.active_source is None:
-                proxy_name = "the active proxy"
+                actual_proxy_name = "the active proxy"
                 self.update_active(active_source)
         else:
-            proxy_name = "the active proxy"
+            actual_proxy_name = "the active proxy"
 
         rep = self.active_representation
         if rep is None:
-            return "Please create or activate a proxy before changing its color using a field name or color name"
+            return {"error": "Please create or activate a proxy before changing its color using a field name or color name"}
 
         if rgb is None and field_name is None:
-            return "Please provide either a color or a field name to color by."
+            return {"error": "Please provide either a color or a field name to color by."}
 
         if rgb is not None and field_name is not None:
-            return "Please provide either a color or a field name to color by but not both at the same time."
+            return {"error": "Please provide either a color or a field name to color by but not both at the same time."}
 
         if rgb is not None:
             rep.Set(
@@ -355,22 +482,22 @@ class ParaViewMCP:
                 DiffuseColor=rgb,
             )
             self.render()
-            return "updated the color of {proxy_name} to the color {rgb}"
+            return {"name": actual_proxy_name, "rgb": rgb}
 
         if field_name is not None:
             field_mapping = self.available_fields()
             valid_name = self.match_name(field_name, field_mapping.keys())
             if valid_name is None:
-                return f"Could not find field {field_name} in {list(field_mapping)}"
+                return {"error": f"Could not find field {field_name} in {list(field_mapping)}"}
             simple.ColorBy(rep, (field_mapping[valid_name], valid_name))
             self.render()
-            return "updated the color of {proxy_name} to the field {field_name}"
+            return {"name": actual_proxy_name, "field": valid_name, "location": field_mapping[valid_name]}
 
-        return "Not possible"
+        return {"error": "Not possible"}
 
     def update_representation(
         self, representation_type: str, proxy_name: str | None = None
-    ) -> str:
+    ) -> dict:
         """
         Update the representation of a proxy by providing its name and new representation type.
         If the proxy name is not provided, the active proxy will be used.
@@ -389,37 +516,37 @@ class ParaViewMCP:
         ]
         valid_rep_type = self.match_name(representation_type, allowed_reps)
         if valid_rep_type is None:
-            return f"The representation type '{representation_type}' is not valid. Please choose one among those {allowed_reps}"
+            return {"error": f"The representation type '{representation_type}' is not valid. Please choose one among those {allowed_reps}"}
 
         proxy = self.get_proxy_from_name(proxy_name)
         if proxy is None:
-            return f"Could not find a proxy with name {proxy_name}"
+            return {"error": f"Could not find a proxy with name {proxy_name}"}
         rep = self.get_representation(proxy)
 
         if rep is None:
-            return "Please create or activate a proxy before changing its representation type"
+            return {"error": "Please create or activate a proxy before changing its representation type"}
 
         rep.SetRepresentationType(valid_rep_type)
         self.render()
         name = self.get_proxy_name(proxy)
-        return f"Change the representation of {name} to {valid_rep_type}"
+        return {"name": name, "representation": valid_rep_type}
 
-    def rename(self, new_name: str, old_name: str | None = None) -> str:
+    def rename(self, new_name: str, old_name: str | None = None) -> dict:
         """Rename a proxy by proving its new name. Optionally you can provide its original name."""
         print(f"rename '{old_name}' => '{new_name}")
         proxy = self.get_proxy_from_name(old_name)
         if proxy is None:
-            return "Could not find the proxy to rename"
+            return {"error": "Could not find the proxy to rename"}
 
         if new_name is None:
-            return "You forgot to provide the new name of the proxy"
+            return {"error": "You forgot to provide the new name of the proxy"}
 
         name = self.get_proxy_name(proxy)
         proxy.Rename(new_name)
         self.pipeline_changed()
-        return f"renamed proxy {name} to {new_name}"
+        return {"old_name": name, "new_name": new_name}
 
-    def show_or_hide(self, action: str, proxy_name: str | None) -> str:
+    def show_or_hide(self, action: str, proxy_name: str | None) -> dict:
         """
         Update the visibility of a proxy in the pipeline by either asking to show or hide it by its name.
         If a name is not provided, we will perform the action on the active proxy.
@@ -430,7 +557,7 @@ class ParaViewMCP:
             self.activate_proxy(proxy_name)
 
         if self.active_source is None:
-            return "Could not find a proxy to activate"
+            return {"error": "Could not find a proxy to activate"}
 
         proxy = self.active_source
         name = self.get_proxy_name(proxy)
@@ -439,14 +566,12 @@ class ParaViewMCP:
             simple.Hide(proxy)
             self.pipeline_changed()
             self.render()
-
-            return f"Hide the proxy {name}"
+            return {"name": name, "visible": False}
 
         if action == "show":
             simple.Show(self.active_source)
             self.pipeline_changed()
             self.render()
+            return {"name": name, "visible": True}
 
-            return f"Show the proxy {name}"
-
-        return "I was planning to update the visibility of a representation but I don't know what you mean by {action}"
+        return {"error": f"Unknown action '{action}'. Use 'show' or 'hide'."}
