@@ -55,13 +55,43 @@ class ParaViewMCP:
 
         return simple.GetRepresentation(proxy, view=self.active_view)
 
+    # Common CFD field name aliases for semantic resolution
+    FIELD_ALIASES = {
+        # Pressure aliases
+        "pressure": ["p", "P", "press", "static_pressure", "Pressure"],
+        # Velocity aliases  
+        "velocity": ["U", "Velocity", "velocity", "u_vec", "vel"],
+        # Density aliases
+        "density": ["rho", "Density", "ρ"],
+        # Temperature aliases
+        "temperature": ["T", "temp", "Temperature"],
+        # Derived fields
+        "q_criterion": ["Q", "QCriterion", "qcriterion", "q-criterion"],
+        "vorticity": ["Vorticity", "omega", "ω", "curl_U"],
+    }
+
     def match_name(self, name, values):
+        """Match a field name against available values, with semantic aliasing."""
         matching = {}
         for n in values:
             matching[n.replace(" ", "").lower()] = n
 
         safe_name = name.replace(" ", "").lower()
-        return matching.get(safe_name)
+        
+        # Try direct match first
+        if safe_name in matching:
+            return matching[safe_name]
+        
+        # Try semantic aliasing
+        for canonical, aliases in self.FIELD_ALIASES.items():
+            if safe_name == canonical or name in aliases:
+                # Found a semantic match, look for any alias in available values
+                for alias in aliases:
+                    alias_key = alias.replace(" ", "").lower()
+                    if alias_key in matching:
+                        return matching[alias_key]
+        
+        return None
 
     def get_representation(self, proxy):
         return simple.GetRepresentation(proxy, view=self.active_view)
