@@ -519,11 +519,26 @@ class ParaViewMCP:
             valid_name = self.match_name(field_name, field_mapping.keys())
             if valid_name is None:
                 return {"error": f"Could not find field {field_name} in {list(field_mapping)}"}
+            
+            # Hide ALL scalar bars in the view first (clean slate)
+            view = simple.GetActiveView()
+            if view:
+                # Get all lookup tables and hide their scalar bars
+                for src_name, src in simple.GetSources().items():
+                    try:
+                        disp = simple.GetDisplayProperties(src, view)
+                        if disp and hasattr(disp, 'LookupTable') and disp.LookupTable:
+                            sb = simple.GetScalarBar(disp.LookupTable, view)
+                            if sb:
+                                sb.Visibility = 0
+                    except:
+                        pass
+            
+            # Apply new color
             simple.ColorBy(rep, (field_mapping[valid_name], valid_name))
             
-            # Rescale color range and update scalar bar
+            # Rescale color range and show new scalar bar
             rep.RescaleTransferFunctionToDataRange(True, False)
-            view = simple.GetActiveView()
             if view:
                 rep.SetScalarBarVisibility(view, True)
             
