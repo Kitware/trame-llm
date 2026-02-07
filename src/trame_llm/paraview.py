@@ -520,6 +520,13 @@ class ParaViewMCP:
             if valid_name is None:
                 return {"error": f"Could not find field {field_name} in {list(field_mapping)}"}
             simple.ColorBy(rep, (field_mapping[valid_name], valid_name))
+            
+            # Rescale color range and update scalar bar
+            rep.RescaleTransferFunctionToDataRange(True, False)
+            view = simple.GetActiveView()
+            if view:
+                rep.SetScalarBarVisibility(view, True)
+            
             self.render()
             return {"name": actual_proxy_name, "field": valid_name, "location": field_mapping[valid_name]}
 
