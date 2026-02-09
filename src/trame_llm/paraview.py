@@ -216,13 +216,14 @@ class ParaViewMCP:
             "compatible_filters": compatible,
         }
 
-    def create(self, proxy_name: str, input_proxy: str = None) -> dict:
+    def create(self, proxy_name: str, input_proxy: str = None, hide_others: bool = True) -> dict:
         """
         Add or create a new source or filter into ParaView using one of the available sources or filters.
         
         Args:
             proxy_name: Name of the source or filter to create (e.g., "StreamTracer", "Slice")
             input_proxy: Optional name of proxy to use as Input. If not specified, uses active source.
+            hide_others: If True, hide all other proxies when creating the filter (default: True)
         
         Returns:
             dict with 'name' (created proxy name), 'type' (filter/source type), or 'error'
@@ -252,6 +253,16 @@ class ParaViewMCP:
                 proxy = getattr(simple, name)(Input=input_obj)
             else:
                 proxy = getattr(simple, name)()
+            
+            # Hide other proxies if requested
+            if hide_others:
+                for pname, p in simple.GetSources().items():
+                    if p != proxy:
+                        try:
+                            simple.Hide(p, self.active_view)
+                        except:
+                            pass
+            
             self.pipeline_changed()
             simple.Show()
             self.reset_camera()
