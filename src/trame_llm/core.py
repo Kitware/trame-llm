@@ -201,16 +201,36 @@ class LLMClient:
         if self._progress_handler is not None:
             self._progress_handler(msg_type, msg)
 
-    async def read_resource(self, uri):
-        """Read a resource by URI"""
+    async def read_resource(self, uri: str) -> str:
+        """Read a resource by URI."""
         try:
             mcp = self._resource_uri_2_mcp.get(uri)
             if mcp:
                 async with Client(mcp) as client:
-                    return await client.read_resource(uri)
+                    result = await client.read_resource(uri)
+                    if result and len(result) > 0:
+                        content = result[0]
+                        if hasattr(content, 'text'):
+                            return content.text
+                        elif hasattr(content, 'blob'):
+                            return f"[Binary content: {len(content.blob)} bytes]"
+                    return str(result)
             return f"No MCP found for resource {uri}"
         except Exception as e:
             return f"Error reading resource {uri}: {e!s}"
+    
+    async def _read_all_resources(self) -> str:
+        """Read all available resources and format as context string."""
+        lines = []
+        for resource in self._available_resources:
+            uri = resource["uri"]
+            name = resource.get("name", uri)
+            try:
+                content = await self.read_resource(uri)
+                lines.append(f"[{name}]\n{content}")
+            except Exception as e:
+                lines.append(f"[{name}]\nError: {e}")
+        return "\n\n".join(lines)
 
     async def initialize(self, **_):
         """Initialize LLM client based on configuration"""
@@ -343,13 +363,16 @@ class LLMClient:
             # Step 3: LLM processing prompt
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
+            # Build instructions (resources not auto-included - too large)
+            instructions = "You are a helpful assistant with several tools to help perform the query."
+
             # Call LLM API (OpenAI-compatible)
             previous_response_id = None
             response = await self.openai_client.responses.create(
                 input=user_message,
                 model=self.config.model,
                 previous_response_id=previous_response_id,
-                instructions="You are a helpful assistant with several tools to help perform the query.",
+                instructions=instructions,
                 tools=self.tools,
             )
 
