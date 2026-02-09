@@ -121,8 +121,7 @@ class ParaViewMCP:
                 self.show_or_hide,
             ],
             "resources": {
-                "resource://sources": self.list_available_sources,
-                "resource://filters": self.list_available_filters,
+                # Only small resources - sources/filters are too large (200KB+)
                 "resource://proxies": self.list_existing_proxies,
                 "resource://fields": self.available_fields,
             },
