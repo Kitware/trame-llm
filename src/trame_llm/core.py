@@ -335,6 +335,12 @@ class LLMClient:
             return f"No MCP found for tool {tool_name}"
         except Exception as e:
             return f"Error calling tool {tool_name}: {e!s}"
+        
+    async def read_mcp_resource(self, uri):
+        mcp = self._resource_uri_2_mcp.get(uri)
+
+        async with Client(mcp) as client:
+            return await client.read_resource(uri)
 
     def log_response(self, response):
         error = response.error
