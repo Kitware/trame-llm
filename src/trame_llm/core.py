@@ -160,8 +160,10 @@ class LLMClient:
         """Initialize the LLM client with MCP integration"""
         self.openai_client = None
         self._available_tools = []
+        self._available_resources = []
         self._mcps = []
         self._tool_name_2_mcp = {}
+        self._resource_uri_2_mcp = {}
         self.config = LLMConfig()
         self._progress_handler = None
         self.is_initialized = False
@@ -188,12 +190,27 @@ class LLMClient:
     def tools(self):
         return self._available_tools
 
+    @property
+    def resources(self):
+        return self._available_resources
+
     def set_progress_handler(self, value):
         self._progress_handler = value
 
     def _progress(self, msg_type: ProgressType, msg: str):
         if self._progress_handler is not None:
             self._progress_handler(msg_type, msg)
+
+    async def read_resource(self, uri):
+        """Read a resource by URI"""
+        try:
+            mcp = self._resource_uri_2_mcp.get(uri)
+            if mcp:
+                async with Client(mcp) as client:
+                    return await client.read_resource(uri)
+            return f"No MCP found for resource {uri}"
+        except Exception as e:
+            return f"Error reading resource {uri}: {e!s}"
 
     async def initialize(self, **_):
         """Initialize LLM client based on configuration"""
@@ -223,15 +240,23 @@ class LLMClient:
         await self._discover_mcp_tools()
 
     async def _discover_mcp_tools(self):
-        """Discover available MCP tools using on-demand server"""
+        """Discover available MCP tools and resources using on-demand server"""
         available_tools = []
+        available_resources = []
         try:
             for mcp in self._mcps:
                 async with Client(mcp) as client:
+                    # Discover tools
                     tools_result = await client.list_tools()
                     available_tools.extend(tools_result)
                     for tool in tools_result:
                         self._tool_name_2_mcp[tool.name] = mcp
+                    
+                    # Discover resources
+                    resources_result = await client.list_resources()
+                    for resource in resources_result:
+                        available_resources.append(resource)
+                        self._resource_uri_2_mcp[str(resource.uri)] = mcp
 
         except Exception as e:
             print(e)
@@ -239,6 +264,7 @@ class LLMClient:
 
         print("-" * 60)
         print(f"{len(available_tools)} tools discovered")
+        print(f"{len(available_resources)} resources discovered")
         print("-" * 60)
 
         self._available_tools = [
@@ -250,8 +276,15 @@ class LLMClient:
             }
             for tool in available_tools
         ]
-
-        # print(json.dumps(self.tools, indent=2))
+        
+        self._available_resources = [
+            {
+                "uri": str(resource.uri),
+                "name": resource.name,
+                "description": resource.description,
+            }
+            for resource in available_resources
+        ]
 
     async def call_mcp_tool(self, tool_name, arguments):
         """Call an MCP tool using on-demand server"""

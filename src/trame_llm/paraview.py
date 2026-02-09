@@ -113,6 +113,7 @@ class ParaViewMCP:
                 self.update_string_property,
                 self.update_sub_property,
                 self.activate_proxy,
+                self.reset_camera,
                 self.focus_on,
                 self.update_color,
                 self.update_representation,
