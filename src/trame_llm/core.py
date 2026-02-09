@@ -323,6 +323,25 @@ class LLMClient:
             }
             for resource in available_resources
         ]
+        
+        # Add read_resource tool if there are resources
+        if self._available_resources:
+            resource_list = ", ".join(r["uri"] for r in self._available_resources)
+            self._available_tools.append({
+                "type": "function",
+                "name": "read_resource",
+                "description": f"Read a resource to get context. Available: {resource_list}",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "uri": {
+                            "type": "string", 
+                            "description": "Resource URI to read"
+                        }
+                    },
+                    "required": ["uri"]
+                }
+            })
 
     async def call_mcp_tool(self, tool_name, arguments):
         """Call an MCP tool using on-demand server"""
@@ -381,14 +400,8 @@ class LLMClient:
             # Step 3: LLM processing prompt
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
-            # Build instructions with small resource context
+            # Instructions only - resources are lazy-loaded via MCP protocol
             instructions = "You are a helpful assistant with several tools to help perform the query."
-            
-            # Auto-include small resources (< 2KB each, < 10KB total)
-            if self._available_resources:
-                resource_context = await self._read_small_resources(max_per_resource=2000, max_total=10000)
-                if resource_context:
-                    instructions += f"\n\nCurrent context:\n{resource_context}"
 
             # Call LLM API (OpenAI-compatible)
             previous_response_id = None
@@ -421,13 +434,21 @@ class LLMClient:
                 for fc_item in function_calls:
                     tool_name = fc_item.name
                     arguments = json.loads(fc_item.arguments)
-                    mcp_result = await self.call_mcp_tool(tool_name, arguments)
-                    output = json.dumps(mcp_result.structured_content)
-                    if mcp_result.is_error:
-                        self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                    
+                    # Handle read_resource specially
+                    if tool_name == "read_resource":
+                        uri = arguments.get("uri", "")
+                        content = await self.read_resource(uri)
+                        self._progress(ProgressType.MCP, f"[{uri}] {content[:100]}...")
+                        output = json.dumps({"content": content})
                     else:
-                        for msg in mcp_result.content:
-                            self._progress(ProgressType.MCP, msg.text)
+                        mcp_result = await self.call_mcp_tool(tool_name, arguments)
+                        output = json.dumps(mcp_result.structured_content)
+                        if mcp_result.is_error:
+                            self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                        else:
+                            for msg in mcp_result.content:
+                                self._progress(ProgressType.MCP, msg.text)
 
                     # Collect the function call output
                     function_outputs.append(
