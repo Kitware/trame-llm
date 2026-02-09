@@ -231,6 +231,24 @@ class LLMClient:
             except Exception as e:
                 lines.append(f"[{name}]\nError: {e}")
         return "\n\n".join(lines)
+    
+    async def _read_small_resources(self, max_per_resource: int = 2000, max_total: int = 10000) -> str:
+        """Read resources that fit within size limits."""
+        lines = []
+        total_size = 0
+        
+        for resource in self._available_resources:
+            uri = resource["uri"]
+            name = resource.get("name", uri)
+            try:
+                content = await self.read_resource(uri)
+                if len(content) <= max_per_resource and total_size + len(content) <= max_total:
+                    lines.append(f"[{name}]\n{content}")
+                    total_size += len(content)
+            except Exception:
+                pass  # Skip resources that fail to read
+        
+        return "\n\n".join(lines)
 
     async def initialize(self, **_):
         """Initialize LLM client based on configuration"""
@@ -363,8 +381,14 @@ class LLMClient:
             # Step 3: LLM processing prompt
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
-            # Build instructions (resources not auto-included - too large)
+            # Build instructions with small resource context
             instructions = "You are a helpful assistant with several tools to help perform the query."
+            
+            # Auto-include small resources (< 2KB each, < 10KB total)
+            if self._available_resources:
+                resource_context = await self._read_small_resources(max_per_resource=2000, max_total=10000)
+                if resource_context:
+                    instructions += f"\n\nCurrent context:\n{resource_context}"
 
             # Call LLM API (OpenAI-compatible)
             previous_response_id = None
