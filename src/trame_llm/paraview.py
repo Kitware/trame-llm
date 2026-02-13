@@ -26,6 +26,11 @@ class ParaViewMCP:
             self.app.ctrl.on_data_change()
 
     def get_proxy_name(self, proxy):
+        # First try GetSources - most reliable
+        for name, p in simple.GetSources().items():
+            if p == proxy:
+                return name[0]
+        # Fallback to PXM
         group = proxy.GetXMLGroup()
         return PXM.GetProxyName(group, proxy)
 

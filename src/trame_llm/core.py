@@ -168,6 +168,7 @@ class LLMClient:
         self._progress_handler = None
         self.is_initialized = False
         self._max_iteractions = max_iteractions
+        self._last_response_id = None  # For conversation continuity
 
     @property
     def max_iteractions(self):
@@ -176,6 +177,10 @@ class LLMClient:
     @max_iteractions.setter
     def max_iteractions(self, value):
         self._max_iteractions = value
+
+    def clear_conversation(self):
+        """Clear conversation history to start fresh."""
+        self._last_response_id = None
 
     def register_mcp(self, controller):
         config = controller.mcp
@@ -390,12 +395,11 @@ class LLMClient:
             # Instructions only - resources are lazy-loaded via MCP protocol
             instructions = "You are a helpful assistant with several tools to help perform the query."
 
-            # Call LLM API (OpenAI-compatible)
-            previous_response_id = None
+            # Call LLM API (OpenAI-compatible) - use last response ID for continuity
             response = await self.openai_client.responses.create(
                 input=user_message,
                 model=self.config.model,
-                previous_response_id=previous_response_id,
+                previous_response_id=self._last_response_id,
                 instructions=instructions,
                 tools=self.tools,
             )
@@ -414,6 +418,7 @@ class LLMClient:
 
                 # If no function calls, we are done
                 if not function_calls:
+                    self._last_response_id = response.id  # Save for next prompt
                     return
 
                 # Process ALL function calls from this iteration
@@ -422,12 +427,18 @@ class LLMClient:
                     tool_name = fc_item.name
                     arguments = json.loads(fc_item.arguments)
                     mcp_result = await self.call_mcp_tool(tool_name, arguments)
-                    output = json.dumps(mcp_result.structured_content)
-                    if mcp_result.is_error:
-                        self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                    
+                    # Handle string error returns from call_mcp_tool
+                    if isinstance(mcp_result, str):
+                        output = json.dumps({"error": mcp_result})
+                        self._progress(ProgressType.MCP_ERROR, mcp_result)
                     else:
-                        for msg in mcp_result.content:
-                            self._progress(ProgressType.MCP, msg.text)
+                        output = json.dumps(mcp_result.structured_content)
+                        if mcp_result.is_error:
+                            self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                        else:
+                            for msg in mcp_result.content:
+                                self._progress(ProgressType.MCP, msg.text)
 
                     # Collect the function call output
                     function_outputs.append(
@@ -448,6 +459,7 @@ class LLMClient:
                 )
 
             # We reach the max iterations
+            self._last_response_id = response.id  # Save for next prompt
             self._progress(
                 ProgressType.MAX_ITERATION,
                 f"We reached the limit of iterations ({self._max_iteractions}).",
