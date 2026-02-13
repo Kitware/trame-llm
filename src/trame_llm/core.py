@@ -156,6 +156,17 @@ class LLMConfig:
 
 
 class LLMClient:
+    # Pricing per 1M tokens (update as needed)
+    MODEL_PRICING = {
+        "gpt-4o": {"input": 2.50, "output": 10.00},
+        "gpt-4o-mini": {"input": 0.15, "output": 0.60},
+        "gpt-4-turbo": {"input": 10.00, "output": 30.00},
+        "gpt-4": {"input": 30.00, "output": 60.00},
+        "gpt-3.5-turbo": {"input": 0.50, "output": 1.50},
+        "gpt-5-mini": {"input": 0.15, "output": 0.60},
+        "default": {"input": 1.00, "output": 3.00},
+    }
+
     def __init__(self, max_iteractions=5):
         """Initialize the LLM client with MCP integration"""
         self.openai_client = None
@@ -169,6 +180,11 @@ class LLMClient:
         self.is_initialized = False
         self._max_iteractions = max_iteractions
         self._last_response_id = None  # For conversation continuity
+        # Cost tracking
+        self._input_tokens = 0
+        self._output_tokens = 0
+        self._tool_calls = 0
+        self._llm_calls = 0
 
     @property
     def max_iteractions(self):
@@ -181,6 +197,39 @@ class LLMClient:
     def clear_conversation(self):
         """Clear conversation history to start fresh."""
         self._last_response_id = None
+
+    def get_cost(self) -> dict:
+        """Get current session cost statistics."""
+        model = self.config.model if self.config else "unknown"
+        
+        # Find pricing
+        model_key = model.lower() if model else "default"
+        pricing = self.MODEL_PRICING.get("default")
+        for key in self.MODEL_PRICING:
+            if key in model_key:
+                pricing = self.MODEL_PRICING[key]
+                break
+        
+        input_cost = (self._input_tokens / 1_000_000) * pricing["input"]
+        output_cost = (self._output_tokens / 1_000_000) * pricing["output"]
+        total_cost = input_cost + output_cost
+        
+        return {
+            "model": model,
+            "llm_calls": self._llm_calls,
+            "tool_calls": self._tool_calls,
+            "input_tokens": self._input_tokens,
+            "output_tokens": self._output_tokens,
+            "total_tokens": self._input_tokens + self._output_tokens,
+            "cost_usd": round(total_cost, 6),
+        }
+
+    def reset_cost(self):
+        """Reset cost tracking counters."""
+        self._input_tokens = 0
+        self._output_tokens = 0
+        self._tool_calls = 0
+        self._llm_calls = 0
 
     def register_mcp(self, controller):
         config = controller.mcp
@@ -352,6 +401,15 @@ class LLMClient:
         incomplete = response.incomplete_details
         # completed, failed, in_progress, cancelled, queued, incomplete
         status = response.status
+        
+        # Track usage/cost
+        if hasattr(response, 'usage') and response.usage:
+            usage = response.usage
+            input_tokens = getattr(usage, 'input_tokens', 0) or getattr(usage, 'prompt_tokens', 0) or 0
+            output_tokens = getattr(usage, 'output_tokens', 0) or getattr(usage, 'completion_tokens', 0) or 0
+            self._input_tokens += input_tokens
+            self._output_tokens += output_tokens
+            self._llm_calls += 1
 
         if error:
             self._progress(
@@ -427,6 +485,7 @@ class LLMClient:
                     tool_name = fc_item.name
                     arguments = json.loads(fc_item.arguments)
                     mcp_result = await self.call_mcp_tool(tool_name, arguments)
+                    self._tool_calls += 1  # Track tool call
                     
                     # Handle string error returns from call_mcp_tool
                     if isinstance(mcp_result, str):
