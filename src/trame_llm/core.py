@@ -312,6 +312,11 @@ class LLMClient:
         self.is_initialized = True
         self.config.load()
         provider = self.config.active_provider
+        
+        print(f"[LLM INIT] Provider: {self.config.provider}")
+        print(f"[LLM INIT] Model: {self.config.model}")
+        print(f"[LLM INIT] Base URL: {provider.base_url if provider else 'None'}")
+        print(f"[LLM INIT] API Key set: {bool(provider.api_key) if provider else 'None'}")
 
         if provider is None:
             msg = f"Unsupported LLM provider: {self.config.provider}"
@@ -410,6 +415,12 @@ class LLMClient:
             self._input_tokens += input_tokens
             self._output_tokens += output_tokens
             self._llm_calls += 1
+            
+            # Calculate running cost (gpt-5-mini: $0.25/$2 per 1M tokens)
+            cost = (self._input_tokens * 0.25 + self._output_tokens * 2.0) / 1_000_000
+            print(f"[COST] +{input_tokens} in, +{output_tokens} out → total: {self._input_tokens:,}/{self._output_tokens:,} tokens (${cost:.4f})")
+        else:
+            print(f"[COST] No usage data in response (status={status})")
 
         if error:
             self._progress(
