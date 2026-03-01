@@ -20,6 +20,9 @@ class ParaViewMCP:
     def pipeline_changed(self):
         if self.app.ctrl.on_data_change.exists():
             self.app.ctrl.on_data_change()
+        # Force state push to client
+        if hasattr(self.app, 'update'):
+            self.app.update()
 
     def update_visibility(self):
         if self.app.ctrl.on_data_change.exists():

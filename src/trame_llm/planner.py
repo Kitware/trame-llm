@@ -74,6 +74,7 @@ class PlannerClient:
         self,
         max_iterations: int = 1,
         summarizer: Callable[[list[dict]], dict] | None = None,
+        history_length: int = 5,
     ):
         self.config = LLMConfig()
         self.openai_client = None
@@ -81,6 +82,7 @@ class PlannerClient:
         
         self._max_iterations = max_iterations
         self._summarizer = summarizer or self._default_summarizer
+        self._history_length = history_length
         
         # MCP integration
         self._mcps = []
@@ -99,17 +101,57 @@ class PlannerClient:
         self._llm_calls = 0
         self._tool_calls = 0
         
-        # Conversation state (for multi-turn)
-        self._last_response_id = None
+        # Conversation history
+        self._history: list[dict] = []  # [{user, actions, created, response}]
+        self._last_response_id = None  # For OpenAI Responses API continuity
     
     def set_progress_handler(self, handler: Callable[[ProgressType, str], None]):
         """Set callback for progress updates."""
         self._progress_handler = handler
     
     def _progress(self, msg_type: ProgressType, msg: str):
-        """Report progress to handler."""
+        """Report progress to handler and console."""
+        print(f"[{msg_type.value}] {msg[:200]}")  # Always print to console
         if self._progress_handler:
             self._progress_handler(msg_type, msg)
+    
+    # =========================================================================
+    # Conversation History
+    # =========================================================================
+    
+    def _add_to_history(self, user_message: str, actions: list[str], created: list[str], response: str):
+        """Add an exchange to history."""
+        self._history.append({
+            "user": user_message,
+            "actions": actions,
+            "created": created,
+            "response": response[:200]  # Truncate long responses
+        })
+        # Keep only recent history
+        if len(self._history) > self._history_length:
+            self._history = self._history[-self._history_length:]
+    
+    def _format_history(self) -> str:
+        """Format history for inclusion in prompt."""
+        if not self._history:
+            return "No previous actions in this session."
+        
+        lines = []
+        for i, h in enumerate(self._history, 1):
+            actions_str = ", ".join(h["actions"]) if h["actions"] else "direct command"
+            created_str = f" → created {h['created']}" if h["created"] else ""
+            lines.append(f"{i}. User: \"{h['user']}\" → {actions_str}{created_str}")
+        
+        return "\n".join(lines)
+    
+    def get_history(self) -> list[dict]:
+        """Get conversation history (can be exposed as MCP tool)."""
+        return self._history.copy()
+    
+    def clear_history(self):
+        """Clear conversation history."""
+        self._history = []
+        self._last_response_id = None
     
     # =========================================================================
     # Direct Commands (Instant, No LLM)
@@ -197,7 +239,7 @@ class PlannerClient:
         
         self._mcps.append(mcp)
     
-    async def initialize(self):
+    async def initialize(self, **kwargs):
         """Initialize LLM client and discover MCP tools."""
         if self.is_initialized:
             return
@@ -265,7 +307,41 @@ class PlannerClient:
     # Planning
     # =========================================================================
     
-    def _build_planner_prompt(self) -> str:
+    async def _get_data_context(self) -> str:
+        """Get current data context for informed planning."""
+        context_parts = []
+        
+        # Try to get list_data info
+        if "list_data" in self._tool_name_2_mcp:
+            try:
+                result = await self.call_mcp_tool("list_data", {})
+                if hasattr(result, 'structured_content'):
+                    data = result.structured_content
+                    if data.get("readers"):
+                        context_parts.append(f"Data sources: {data['readers']}")
+                    if data.get("filters"):
+                        context_parts.append(f"Existing filters (already created): {data['filters']}")
+                        context_parts.append("NOTE: Do not recreate filters that already exist. Modify them if needed.")
+            except:
+                pass
+        
+        # Try to get available fields
+        if "get_fields" in self._tool_name_2_mcp:
+            try:
+                result = await self.call_mcp_tool("get_fields", {})
+                if hasattr(result, 'structured_content'):
+                    data = result.structured_content
+                    if data.get("point_data"):
+                        fields = list(data["point_data"].keys())[:10]
+                        context_parts.append(f"Available fields: {fields}")
+            except:
+                pass
+        
+        if context_parts:
+            return "\n".join(context_parts)
+        return "No data loaded or fields not available."
+    
+    def _build_planner_prompt(self, data_context: str = "") -> str:
         """Build the system prompt for planning."""
         tool_list = []
         for tool in self._available_tools:
@@ -276,9 +352,27 @@ class PlannerClient:
             )
             tool_list.append(f"- {tool['name']}({param_str}): {tool.get('description', '')[:100]}")
         
+        data_section = ""
+        if data_context:
+            data_section = f"""
+Current data state:
+{data_context}
+
+"""
+        
+        history_section = ""
+        if self._history:
+            history_section = f"""
+Conversation history (what user asked and what was done):
+{self._format_history()}
+
+IMPORTANT: Do not recreate visualizations that already exist. If user asks to modify something, use update tools on existing filters.
+
+"""
+        
         return f"""You are a CFD analysis planner. Given a user request, output a JSON execution plan.
 
-Available tools:
+{history_section}{data_section}Available tools:
 {chr(10).join(tool_list)}
 
 Output format (JSON only, no explanation):
@@ -293,6 +387,10 @@ Rules:
 - Output ONLY valid JSON, no markdown, no explanation
 - Include all steps needed to fulfill the request
 - Use correct parameter names from the tool list
+- Only use visualization tools if the required fields exist in the data
+- If the data doesn't have velocity/vorticity fields, don't plan vortex visualizations
+- Do NOT recreate filters that already exist - modify them instead
+- If request cannot be fulfilled with available data, output {{"steps": [], "error": "reason"}}
 - If request is unclear, output {{"steps": [], "clarification": "question"}}
 """
     
@@ -304,22 +402,33 @@ Rules:
         """
         self._progress(ProgressType.LLM, "Planning...")
         
-        response = await self.openai_client.chat.completions.create(
+        # Get data context for informed planning
+        data_context = await self._get_data_context()
+        
+        # Use responses.create for conversation continuity
+        # Note: We only pass user messages through this chain, not large tool results
+        response = await self.openai_client.responses.create(
+            input=user_message,
             model=self.config.model,
-            messages=[
-                {"role": "system", "content": self._build_planner_prompt()},
-                {"role": "user", "content": user_message}
-            ],
-            temperature=0,  # Deterministic
+            previous_response_id=self._last_response_id,
+            instructions=self._build_planner_prompt(data_context),
         )
         
-        self._llm_calls += 1
-        if response.usage:
-            self._input_tokens += response.usage.prompt_tokens
-            self._output_tokens += response.usage.completion_tokens
+        self._last_response_id = response.id  # Save for next turn
         
-        # Parse plan
-        content = response.choices[0].message.content.strip()
+        self._llm_calls += 1
+        if hasattr(response, 'usage') and response.usage:
+            self._input_tokens += getattr(response.usage, 'input_tokens', 0) or getattr(response.usage, 'prompt_tokens', 0) or 0
+            self._output_tokens += getattr(response.usage, 'output_tokens', 0) or getattr(response.usage, 'completion_tokens', 0) or 0
+        
+        # Extract content from response.output
+        content = ""
+        for item in response.output:
+            if hasattr(item, 'type') and item.type == 'message':
+                for c in item.content:
+                    if hasattr(c, 'text'):
+                        content += c.text
+        content = content.strip()
         
         # Handle markdown code blocks
         if content.startswith("```"):
@@ -332,9 +441,13 @@ Rules:
             self._progress(ProgressType.ERROR, f"Invalid plan JSON: {e}")
             return []
         
-        # Check for clarification
+        # Check for clarification or error
         if "clarification" in plan_data:
             self._progress(ProgressType.LLM_RESPONSE, plan_data["clarification"])
+            return []
+        
+        if "error" in plan_data:
+            self._progress(ProgressType.ERROR, plan_data["error"])
             return []
         
         steps = [PlanStep.from_dict(s) for s in plan_data.get("steps", [])]
@@ -380,7 +493,7 @@ Rules:
                 # Show brief result
                 if isinstance(result_dict, dict):
                     brief = {k: v for k, v in result_dict.items() 
-                             if k in ["status", "proxy_name", "tip"] or isinstance(v, (int, float))}
+                             if k in ["status", "proxy_name", "name", "type", "tip", "error"] or isinstance(v, (int, float))}
                     self._progress(ProgressType.RESULT, json.dumps(brief))
             
             results.append(exec_result)
@@ -462,6 +575,7 @@ Raw results:
             else:
                 context += f"\n{r.step.tool_name}: ERROR - {r.error}"
         
+        # Use chat.completions - no history chaining needed for interpreter
         response = await self.openai_client.chat.completions.create(
             model=self.config.model,
             messages=[
@@ -476,6 +590,7 @@ Raw results:
             self._output_tokens += response.usage.completion_tokens
         
         interpretation = response.choices[0].message.content.strip()
+        
         self._progress(ProgressType.LLM_RESPONSE, interpretation)
         
         return interpretation
@@ -498,7 +613,10 @@ Raw results:
         # Check for direct command first (instant)
         direct_cmd = self._match_direct_command(user_message)
         if direct_cmd:
-            return await self._execute_direct(direct_cmd, user_message)
+            result = await self._execute_direct(direct_cmd, user_message)
+            # Add to history
+            self._add_to_history(user_message, [direct_cmd.tool_name], [], result)
+            return result
         
         # Plan
         steps = await self.plan(user_message)
@@ -514,9 +632,19 @@ Raw results:
         # Interpret
         interpretation = await self.interpret(user_message, results, summary)
         
+        # Add to history
+        actions = [s.tool_name for s in steps]
+        created = summary.get("visualizations", [])
+        self._add_to_history(user_message, actions, created, interpretation)
+        
         self._progress(ProgressType.COMPLETE, "Done")
         
         return interpretation
+    
+    # Alias for compatibility with trame widgets
+    async def process_prompt(self, user_message: str) -> str:
+        """Alias for process() - compatibility with trame LLM widgets."""
+        return await self.process(user_message)
     
     # =========================================================================
     # Cost Tracking
