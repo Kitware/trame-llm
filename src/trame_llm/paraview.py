@@ -224,14 +224,14 @@ class ParaViewMCP:
             "compatible_filters": compatible,
         }
 
-    def create(self, proxy_name: str, input_proxy: str = None, hide_others: bool = True) -> dict:
+    def create(self, proxy_name: str, input_proxy: str = None, hide_others: bool = False) -> dict:
         """
         Add or create a new source or filter into ParaView using one of the available sources or filters.
         
         Args:
             proxy_name: Name of the source or filter to create (e.g., "StreamTracer", "Slice")
             input_proxy: Optional name of proxy to use as Input. If not specified, uses active source.
-            hide_others: If True, hide all other proxies when creating the filter (default: True)
+            hide_others: If True, hide all other proxies when creating the filter (default: False)
         
         Returns:
             dict with 'name' (created proxy name), 'type' (filter/source type), or 'error'
