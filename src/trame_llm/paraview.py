@@ -5,6 +5,103 @@ from paraview import servermanager, simple
 PXM = servermanager.ProxyManager()
 
 
+def is_remote():
+    """True if connected to a separate pvserver process."""
+    session = servermanager.ActiveConnection.Session
+    return session.IsA("vtkSMSessionClient")
+
+
+def fetch_data(proxy):
+    """Get VTK data object from a proxy, works in-process or client-server.
+
+    In-process (pvpython): returns the data directly via GetClientSideObject().
+    Client-server (pvserver): uses servermanager.Fetch() to bring data to client.
+
+    Always call simple.UpdatePipeline(proxy=proxy) before this if the pipeline
+    may be stale.
+    """
+    simple.UpdatePipeline(proxy=proxy)
+    if is_remote():
+        return servermanager.Fetch(proxy)
+    return proxy.GetClientSideObject().GetOutputDataObject(0)
+
+
+def set_producer_output(producer, vtk_data):
+    """Set output on a TrivialProducer, works in-process or client-server.
+
+    In-process: sets output directly via GetClientSideObject().
+    Client-server: sets on client side and marks modified to trigger push.
+    Note: for large geometry that must live server-side, prefer
+    create_polyline_source() or ProgrammableSource instead.
+    """
+    producer.GetClientSideObject().SetOutput(vtk_data)
+    if is_remote():
+        producer.SMProxy.MarkModified(None)
+        producer.UpdateVTKObjects()
+    simple.UpdatePipeline(proxy=producer)
+
+
+def create_polyline_source(points_3d, name="SampleLine"):
+    """Create a pipeline source containing a polyline through given 3D points.
+
+    Works in-process (TrivialProducer) or client-server (ProgrammableSource
+    that generates the polyline on the server).
+
+    Args:
+        points_3d: Nx3 array-like of point coordinates.
+        name: Registration name for the proxy.
+
+    Returns:
+        ParaView proxy whose output is a vtkPolyData with the polyline.
+    """
+    import numpy as np
+    pts = np.asarray(points_3d)
+    n = len(pts)
+
+    if is_remote():
+        # ProgrammableSource executes on server — no client→server data push
+        pts_list = pts.tolist()
+        script = (
+            "import vtk\n"
+            f"coords = {pts_list!r}\n"
+            "pts = vtk.vtkPoints()\n"
+            "for c in coords:\n"
+            "    pts.InsertNextPoint(c[0], c[1], c[2])\n"
+            "polyline = vtk.vtkPolyLine()\n"
+            f"polyline.GetPointIds().SetNumberOfIds({n})\n"
+            f"for i in range({n}):\n"
+            "    polyline.GetPointIds().SetId(i, i)\n"
+            "cells = vtk.vtkCellArray()\n"
+            "cells.InsertNextCell(polyline)\n"
+            "output.SetPoints(pts)\n"
+            "output.SetLines(cells)\n"
+        )
+        prog = simple.ProgrammableSource(registrationName=name)
+        prog.OutputDataSetType = "vtkPolyData"
+        prog.Script = script
+        simple.UpdatePipeline(proxy=prog)
+        return prog
+    else:
+        # In-process: TrivialProducer is simpler and avoids script overhead
+        import vtk
+        vtk_points = vtk.vtkPoints()
+        for pt in pts:
+            vtk_points.InsertNextPoint(pt[0], pt[1], pt[2])
+        polyline = vtk.vtkPolyLine()
+        polyline.GetPointIds().SetNumberOfIds(n)
+        for i in range(n):
+            polyline.GetPointIds().SetId(i, i)
+        cells = vtk.vtkCellArray()
+        cells.InsertNextCell(polyline)
+        polydata = vtk.vtkPolyData()
+        polydata.SetPoints(vtk_points)
+        polydata.SetLines(cells)
+        producer = simple.TrivialProducer(registrationName=name)
+        producer.GetClientSideObject().SetOutput(polydata)
+        simple.UpdatePipeline(proxy=producer)
+        return producer
+
+
 def _get_pipeline_consumers(proxy):
     """
     Return list of pipeline source proxies that consume this proxy's output.
@@ -149,8 +246,7 @@ def ensure_flat_input(proxy):
             cleanup:    proxy to safe_delete when done, or None if
                         flat_proxy is the original or a reused filter
     """
-    simple.UpdatePipeline(proxy=proxy)
-    data = proxy.GetClientSideObject().GetOutputDataObject(0)
+    data = fetch_data(proxy)
     
     if data is None:
         return proxy, None, None
@@ -168,14 +264,12 @@ def ensure_flat_input(proxy):
     # Composite data — find or create MergeBlocks
     existing = find_existing_filter("MergeBlocks", proxy)
     if existing is not None:
-        simple.UpdatePipeline(proxy=existing)
-        data = existing.GetClientSideObject().GetOutputDataObject(0)
+        data = fetch_data(existing)
         return existing, data, None  # No cleanup — it's shared
     
     # Create new MergeBlocks
     merge = simple.MergeBlocks(Input=proxy)
-    simple.UpdatePipeline(proxy=merge)
-    data = merge.GetClientSideObject().GetOutputDataObject(0)
+    data = fetch_data(merge)
     return merge, data, merge  # Caller owns cleanup
 
 
