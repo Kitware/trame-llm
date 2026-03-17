@@ -95,6 +95,9 @@ class PlannerClient:
         # Progress callback
         self._progress_handler = None
         
+        # Step completion callback (for rendering after each tool)
+        self._on_step_complete = None
+        
         # Token tracking
         self._input_tokens = 0
         self._output_tokens = 0
@@ -108,6 +111,10 @@ class PlannerClient:
     def set_progress_handler(self, handler: Callable[[ProgressType, str], None]):
         """Set callback for progress updates."""
         self._progress_handler = handler
+    
+    def set_on_step_complete(self, handler: Callable[[], None]):
+        """Set callback to invoke after each tool execution (e.g., for rendering)."""
+        self._on_step_complete = handler
     
     def _progress(self, msg_type: ProgressType, msg: str):
         """Report progress to handler and console."""
@@ -497,6 +504,13 @@ Rules:
                     self._progress(ProgressType.RESULT, json.dumps(brief))
             
             results.append(exec_result)
+            
+            # Notify step complete (for rendering/UI updates)
+            if self._on_step_complete:
+                try:
+                    self._on_step_complete()
+                except Exception:
+                    pass  # Don't let render errors break execution
         
         return results
     

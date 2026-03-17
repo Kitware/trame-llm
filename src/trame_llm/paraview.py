@@ -5,6 +5,207 @@ from paraview import servermanager, simple
 PXM = servermanager.ProxyManager()
 
 
+def _get_pipeline_consumers(proxy):
+    """
+    Return list of pipeline source proxies that consume this proxy's output.
+    
+    Filters out internal consumers like representations and views,
+    returning only named proxies in the "sources" group.
+    """
+    sm = proxy.SMProxy
+    consumers = []
+    for i in range(sm.GetNumberOfConsumers()):
+        consumer_sm = sm.GetConsumerProxy(i)
+        consumer_py = servermanager._getPyProxy(consumer_sm)
+        if consumer_py is None or consumer_py is proxy:
+            continue
+        # Check if consumer is a pipeline source (not a representation/view)
+        group = consumer_sm.GetXMLGroup()
+        if group in ("sources", "filters"):
+            consumers.append(consumer_py)
+    return consumers
+
+
+def safe_delete(proxy, force=False):
+    """
+    Delete a ParaView proxy with consumer safety check.
+    
+    Use this instead of simple.Delete() to prevent breaking the pipeline
+    by deleting proxies that have downstream dependents.
+    
+    Args:
+        proxy: ParaView proxy to delete.
+        force: If True, delete even if consumers exist.
+    
+    Returns:
+        True if deleted, False if skipped (has consumers and force=False).
+    """
+    if proxy is None:
+        return True
+    
+    consumers = _get_pipeline_consumers(proxy)
+    if consumers and not force:
+        names = []
+        for c in consumers:
+            pxm = servermanager.ProxyManager()
+            name = pxm.GetProxyName(c.GetXMLGroup(), c) or str(c)
+            names.append(name)
+        print(
+            f"[safe_delete] Skipping: {len(consumers)} downstream consumer(s): {names}. "
+            f"Delete those first or use force=True."
+        )
+        return False
+    
+    simple.Delete(proxy)
+    return True
+
+
+# Python name → XML name mapping for common filters.
+# ParaView's simple module uses Python names, but the proxy manager
+# registers them under XML names.
+FILTER_NAME_MAP = {
+    'Slice': 'Cut',
+    'Clip': 'Clip',
+    'Contour': 'Contour',
+    'StreamTracer': 'StreamTracer',
+    'Glyph': 'Glyph',
+    'Calculator': 'Calculator',
+    'Gradient': 'Gradient',
+    'Threshold': 'Threshold',
+    'ExtractSurface': 'DataSetSurfaceFilter',
+    'IntegrateVariables': 'IntegrateAttributes',
+    'PlotOverLine': 'ProbeLine',
+    'CellDatatoPointData': 'CellDataToPointData',
+    'PointDatatoCellData': 'PointDataToCellData',
+    'Transform': 'Transform',
+    'Warp': 'WarpByScalar',
+    'WarpByVector': 'WarpVector',
+    'MergeBlocks': 'MergeBlocks',
+    'ExtractBlock': 'ExtractBlock',
+    'ResampleWithDataset': 'ResampleWithDataset',
+}
+
+# Reverse lookup: XML name → Python name
+_XML_TO_PYTHON = {v: k for k, v in FILTER_NAME_MAP.items()}
+
+# Infrastructure filters: same type + same input = always reuse.
+# These are pipeline plumbing, never user-facing visualizations.
+INFRASTRUCTURE_FILTERS = frozenset({
+    'MergeBlocks',
+    'ExtractSurface',
+    'CellDatatoPointData',
+    'PointDatatoCellData',
+})
+
+
+def find_existing_filter(filter_type, input_proxy):
+    """
+    Find an existing pipeline filter matching type and input.
+    
+    Searches the current pipeline for a filter whose XML type matches
+    filter_type and whose Input property points to input_proxy.
+    
+    Args:
+        filter_type: Python name (e.g., 'MergeBlocks') or XML name (e.g., 'Cut').
+        input_proxy: ParaView proxy that should be the filter's input.
+    
+    Returns:
+        Matching proxy if found, None otherwise.
+    """
+    # Resolve to XML name
+    xml_name = FILTER_NAME_MAP.get(filter_type, filter_type)
+    
+    for _, proxy in simple.GetSources().items():
+        if proxy.SMProxy.GetXMLName() != xml_name:
+            continue
+        
+        # Check input matches — compare SMProxy identity, not Python wrappers
+        try:
+            inp = proxy.Input
+            if hasattr(inp, "GetData"):
+                inp = inp.GetData()
+            if inp is not None and inp.SMProxy is input_proxy.SMProxy:
+                return proxy
+        except (AttributeError, TypeError):
+            continue
+    
+    return None
+
+
+def ensure_flat_input(proxy):
+    """
+    Resolve a proxy to a single (non-composite) dataset.
+    
+    If the proxy output is already a flat dataset (vtkUnstructuredGrid,
+    vtkPolyData, etc.), returns it directly. If the output is composite
+    (vtkMultiBlockDataSet, vtkPartitionedDataSet, etc.), finds or creates
+    a MergeBlocks filter to flatten it.
+    
+    Returns:
+        (flat_proxy, data, cleanup) where:
+            flat_proxy: proxy whose output is a single dataset
+                        (original proxy or a MergeBlocks)
+            data:       vtkDataObject from flat_proxy's output
+            cleanup:    proxy to safe_delete when done, or None if
+                        flat_proxy is the original or a reused filter
+    """
+    simple.UpdatePipeline(proxy=proxy)
+    data = proxy.GetClientSideObject().GetOutputDataObject(0)
+    
+    if data is None:
+        return proxy, None, None
+    
+    composite_types = (
+        "vtkMultiBlockDataSet",
+        "vtkPartitionedDataSet",
+        "vtkPartitionedDataSetCollection",
+    )
+    
+    if not any(data.IsA(t) for t in composite_types):
+        # Already flat — no intermediate needed
+        return proxy, data, None
+    
+    # Composite data — find or create MergeBlocks
+    existing = find_existing_filter("MergeBlocks", proxy)
+    if existing is not None:
+        simple.UpdatePipeline(proxy=existing)
+        data = existing.GetClientSideObject().GetOutputDataObject(0)
+        return existing, data, None  # No cleanup — it's shared
+    
+    # Create new MergeBlocks
+    merge = simple.MergeBlocks(Input=proxy)
+    simple.UpdatePipeline(proxy=merge)
+    data = merge.GetClientSideObject().GetOutputDataObject(0)
+    return merge, data, merge  # Caller owns cleanup
+
+
+from contextlib import contextmanager
+
+@contextmanager
+def shared_merge(proxy):
+    """
+    Context manager that ensures a MergeBlocks exists for a composite proxy
+    for the duration of the block.  All ensure_flat_input() calls inside the
+    block will find and reuse it (cleanup=None), avoiding repeated
+    create/destroy cycles.
+    
+    For non-composite data, this is a no-op.
+    
+    Usage:
+        with shared_merge(reader_proxy):
+            stats = field_statistics(proxy)       # reuses MergeBlocks
+            streamwise = detect_streamwise(proxy)  # reuses MergeBlocks
+            wake = detect_wake(proxy)              # reuses MergeBlocks
+        # MergeBlocks cleaned up here
+    """
+    flat_proxy, data, cleanup = ensure_flat_input(proxy)
+    try:
+        yield flat_proxy, data
+    finally:
+        if cleanup:
+            safe_delete(cleanup, force=True)
+
+
 class ParaViewMCP:
     def __init__(self, app):
         self.app = app
@@ -116,6 +317,9 @@ class ParaViewMCP:
                 self.create,
                 self.list_properties,
                 self.list_compatible_filters,
+                self.proxy_info,
+                self.delete_proxy,
+                self.find_or_create,
                 self.update_integer_property,
                 self.update_float_property,
                 self.update_list_property,
@@ -180,32 +384,11 @@ class ParaViewMCP:
         if proxy is None:
             return {"error": "No proxy specified or active"}
         
-        # Map Python names to XML names (ParaView internal names differ)
-        filter_xml_map = {
-            'Slice': 'Cut',
-            'Clip': 'Clip',
-            'Contour': 'Contour',
-            'StreamTracer': 'StreamTracer',
-            'Glyph': 'Glyph',
-            'Calculator': 'Calculator',
-            'Gradient': 'Gradient',
-            'Threshold': 'Threshold',
-            'ExtractSurface': 'DataSetSurfaceFilter',
-            'IntegrateVariables': 'IntegrateAttributes',
-            'PlotOverLine': 'ProbeLine',
-            'CellDatatoPointData': 'CellDataToPointData',
-            'PointDatatoCellData': 'PointDataToCellData',
-            'Transform': 'Transform',
-            'Warp': 'WarpByScalar',
-            'WarpByVector': 'WarpVector',
-            'MergeBlocks': 'MergeBlocks',
-            'ExtractBlock': 'ExtractBlock',
-        }
-        
+        # Use the module-level name map
         pxm = servermanager.ProxyManager()
         compatible = []
         
-        for py_name, xml_name in filter_xml_map.items():
+        for py_name, xml_name in FILTER_NAME_MAP.items():
             proto = pxm.GetPrototypeProxy('filters', xml_name)
             if not proto:
                 continue
@@ -222,6 +405,182 @@ class ParaViewMCP:
         return {
             "proxy": self.get_proxy_name(proxy),
             "compatible_filters": compatible,
+        }
+
+    def proxy_info(self, proxy_name: str | None = None) -> dict:
+        """
+        Get detailed pipeline information about a proxy.
+        
+        Returns consumer count (downstream dependents), input connections,
+        whether the proxy can be safely deleted, and compatible filters.
+        
+        Use this to understand the pipeline DAG before modifying or deleting proxies.
+        
+        Args:
+            proxy_name: Name of proxy to inspect. If None, uses active source.
+        
+        Returns:
+            dict with:
+                - name: proxy display name
+                - xml_type: ParaView XML type name (e.g., 'Cut', 'StreamTracer')
+                - num_consumers: number of downstream proxies that use this as input
+                - consumers: list of consumer proxy names
+                - input_name: name of the input proxy (None for sources/readers)
+                - is_leaf: True if no downstream consumers (safe to delete)
+                - can_delete: True if proxy can be safely removed without breaking pipeline
+                - is_reader: True if this is a data source/reader
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": "No proxy specified or active"}
+        
+        name = self.get_proxy_name(proxy)
+        
+        # Consumer info via shared utility
+        pipeline_consumers = _get_pipeline_consumers(proxy)
+        consumers = []
+        for c in pipeline_consumers:
+            cname = self.get_proxy_name(c)
+            if cname and cname != name:
+                consumers.append(cname)
+        # Deduplicate (a proxy can appear multiple times via different ports)
+        consumers = list(dict.fromkeys(consumers))
+        
+        # Input info
+        input_proxy = None
+        with suppress(AttributeError):
+            inp = proxy.Input
+            if inp is not None:
+                if hasattr(inp, "GetData"):
+                    inp = inp.GetData()
+                if hasattr(inp, "IsA"):
+                    input_proxy = self.get_proxy_name(inp)
+        
+        # Reader detection
+        xml_type = proxy.SMProxy.GetXMLName()
+        is_reader = "Reader" in xml_type or "Source" in xml_type
+        
+        # A proxy can be deleted if it has no consumers (leaf node) and is not a reader
+        is_leaf = len(consumers) == 0
+        can_delete = is_leaf and not is_reader
+        
+        return {
+            "name": name,
+            "xml_type": xml_type,
+            "num_consumers": len(consumers),
+            "consumers": consumers,
+            "input_name": input_proxy,
+            "is_leaf": is_leaf,
+            "can_delete": can_delete,
+            "is_reader": is_reader,
+        }
+
+    def delete_proxy(self, proxy_name: str, force: bool = False) -> dict:
+        """
+        Safely delete a proxy from the pipeline.
+        
+        Checks for downstream consumers before deletion. If the proxy has
+        consumers (other filters depend on it), deletion is refused unless
+        force=True.
+        
+        Args:
+            proxy_name: Name of the proxy to delete.
+            force: If True, delete even if consumers exist (may break pipeline).
+        
+        Returns:
+            dict with 'status', 'deleted_name', or 'error'
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": f"Proxy '{proxy_name}' not found"}
+        
+        name = self.get_proxy_name(proxy)
+        info = self.proxy_info(proxy_name)
+        
+        if "error" in info:
+            return info
+        
+        if info["is_reader"]:
+            return {
+                "error": f"'{name}' is a data source/reader and cannot be deleted",
+                "xml_type": info["xml_type"],
+            }
+        
+        if not info["is_leaf"] and not force:
+            return {
+                "error": f"'{name}' has {info['num_consumers']} downstream consumer(s): {info['consumers']}. "
+                         f"Delete those first, or use force=True.",
+                "consumers": info["consumers"],
+            }
+        
+        try:
+            deleted = safe_delete(proxy, force=force)
+            if not deleted:
+                return {"error": f"'{name}' still has downstream consumers — delete those first."}
+            self.pipeline_changed()
+            return {
+                "status": "deleted",
+                "deleted_name": name,
+                "forced": force and not info["is_leaf"],
+            }
+        except Exception as e:
+            return {"error": f"Delete failed: {e}"}
+
+    def find_or_create(
+        self,
+        filter_type: str,
+        input_proxy: str | None = None,
+        reuse: bool = True,
+    ) -> dict:
+        """
+        Find an existing filter or create a new one.
+        
+        For infrastructure filters (MergeBlocks, ExtractSurface, CellDatatoPointData),
+        reuse is automatic when a matching type+input exists in the pipeline.
+        For visualization filters (Slice, Contour, StreamTracer), a new proxy is
+        created by default unless reuse=True is explicitly set.
+        
+        Args:
+            filter_type: Python name of the filter (e.g., "MergeBlocks", "Slice")
+            input_proxy: Name of input proxy. If None, uses active source.
+            reuse: If True, return existing matching filter instead of creating new.
+                   Defaults to True. Infrastructure filters always reuse regardless.
+        
+        Returns:
+            dict with 'name', 'type', 'reused' (bool), or 'error'
+        """
+        # Resolve input
+        input_obj = self.get_proxy_from_name(input_proxy)
+        if input_obj is None:
+            return {"error": f"Could not find input proxy '{input_proxy}'"}
+        
+        # Infrastructure filters always reuse
+        should_reuse = reuse or (filter_type in INFRASTRUCTURE_FILTERS)
+        
+        if should_reuse:
+            existing = find_existing_filter(filter_type, input_obj)
+            if existing is not None:
+                simple.UpdatePipeline(proxy=existing)
+                return {
+                    "name": self.get_proxy_name(existing),
+                    "type": filter_type,
+                    "reused": True,
+                }
+        
+        # Create new
+        filters = self.list_available_filters()
+        name = self.match_name(filter_type, list(filters.keys()))
+        if name is None:
+            return {"error": f"Unknown filter type '{filter_type}'"}
+        
+        proxy = getattr(simple, name)(Input=input_obj)
+        simple.UpdatePipeline(proxy=proxy)
+        
+        created_name = self.get_proxy_name(proxy)
+        return {
+            "name": created_name,
+            "type": name,
+            "reused": False,
         }
 
     def create(self, proxy_name: str, input_proxy: str = None, hide_others: bool = True) -> dict:
@@ -257,6 +616,15 @@ class ParaViewMCP:
 
         name = self.match_name(proxy_name, list(filters.keys()))
         if name in filters:
+            # Auto-reuse infrastructure filters (MergeBlocks, ExtractSurface, etc.)
+            actual_input = input_obj if input_obj else self.active_source
+            if name in INFRASTRUCTURE_FILTERS and actual_input is not None:
+                existing = find_existing_filter(name, actual_input)
+                if existing is not None:
+                    simple.UpdatePipeline(proxy=existing)
+                    created_name = self.get_proxy_name(existing)
+                    return {"name": created_name, "type": name, "source": "filters", "reused": True}
+            
             if input_obj:
                 proxy = getattr(simple, name)(Input=input_obj)
             else:
