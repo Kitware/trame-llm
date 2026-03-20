@@ -348,16 +348,18 @@ class PlannerClient:
             return "\n".join(context_parts)
         return "No data loaded or fields not available."
     
-    def _build_planner_prompt(self, data_context: str = "") -> str:
+    def _build_planner_prompt(self, data_context: str = "", include_history: bool = False) -> str:
         """Build the system prompt for planning."""
         tool_list = []
         for tool in self._available_tools:
             params = tool.get("parameters", {}).get("properties", {})
-            param_str = ", ".join(
-                f"{k}: {v.get('type', 'any')}" 
-                for k, v in params.items()
-            )
-            tool_list.append(f"- {tool['name']}({param_str}): {tool.get('description', '')[:100]}")
+            required = tool.get("parameters", {}).get("required", [])
+            # Only show required params; omit optional ones to save tokens
+            param_str = ", ".join(k for k in params if k in required) or ", ".join(params.keys())
+            desc = tool.get("description", "")
+            # First sentence only
+            desc = desc.split(".")[0][:80]
+            tool_list.append(f"- {tool['name']}({param_str}): {desc}")
         
         data_section = ""
         if data_context:
@@ -367,8 +369,11 @@ Current data state:
 
 """
         
+        # Only include history when live data context is unavailable.
+        # When data context is present it carries authoritative pipeline state,
+        # making history redundant and wasteful.
         history_section = ""
-        if self._history:
+        if include_history and self._history:
             history_section = f"""
 Conversation history (what user asked and what was done):
 {self._format_history()}
@@ -409,33 +414,30 @@ Rules:
         """
         self._progress(ProgressType.LLM, "Planning...")
         
-        # Get data context for informed planning
+        # Get live data context (filters, fields already in pipeline).
+        # When available this is authoritative — no need to resend history.
         data_context = await self._get_data_context()
+        has_data_context = bool(data_context and data_context != "No data loaded or fields not available.")
         
-        # Use responses.create for conversation continuity
-        # Note: We only pass user messages through this chain, not large tool results
-        response = await self.openai_client.responses.create(
-            input=user_message,
-            model=self.config.model,
-            previous_response_id=self._last_response_id,
-            instructions=self._build_planner_prompt(data_context),
+        system_prompt = self._build_planner_prompt(
+            data_context,
+            include_history=not has_data_context,
         )
         
-        self._last_response_id = response.id  # Save for next turn
+        response = await self.openai_client.chat.completions.create(
+            model=self.config.model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message},
+            ],
+        )
         
         self._llm_calls += 1
-        if hasattr(response, 'usage') and response.usage:
-            self._input_tokens += getattr(response.usage, 'input_tokens', 0) or getattr(response.usage, 'prompt_tokens', 0) or 0
-            self._output_tokens += getattr(response.usage, 'output_tokens', 0) or getattr(response.usage, 'completion_tokens', 0) or 0
+        if response.usage:
+            self._input_tokens += response.usage.prompt_tokens
+            self._output_tokens += response.usage.completion_tokens
         
-        # Extract content from response.output
-        content = ""
-        for item in response.output:
-            if hasattr(item, 'type') and item.type == 'message':
-                for c in item.content:
-                    if hasattr(c, 'text'):
-                        content += c.text
-        content = content.strip()
+        content = response.choices[0].message.content.strip()
         
         # Handle markdown code blocks
         if content.startswith("```"):
@@ -664,18 +666,27 @@ Raw results:
     # Cost Tracking
     # =========================================================================
     
+    # Electricity cost model for local inference.
+    # Assumes ~350W total system draw (200W GPU avg + 150W system) at $0.15/kWh.
+    # Prefill (input tokens) runs at ~400 tok/s; generation (output) at ~8 tok/s.
+    # Cost = watts / 1000 * $/kWh / 3600s * 1/tok/s
+    _ELEC_COST_INPUT_PER_TOKEN  = (350 / 1000) * 0.15 / 3600 / 400   # ~$0.036/1M
+    _ELEC_COST_OUTPUT_PER_TOKEN = (350 / 1000) * 0.15 / 3600 / 8     # ~$1.82/1M
+
     def get_cost(self) -> dict:
-        """Get token usage and estimated cost."""
-        # Estimate based on GPT-4 pricing
-        cost = (self._input_tokens * 0.03 + self._output_tokens * 0.06) / 1000
-        
+        """Get token usage and estimated electricity cost for local inference."""
+        elec_cost = (
+            self._input_tokens  * self._ELEC_COST_INPUT_PER_TOKEN +
+            self._output_tokens * self._ELEC_COST_OUTPUT_PER_TOKEN
+        )
         return {
             "input_tokens": self._input_tokens,
             "output_tokens": self._output_tokens,
             "total_tokens": self._input_tokens + self._output_tokens,
             "llm_calls": self._llm_calls,
             "tool_calls": self._tool_calls,
-            "estimated_cost": f"${cost:.4f}"
+            "estimated_cost": f"${elec_cost:.6f}",
+            "cost_model": "electricity@$0.15/kWh, 350W system",
         }
     
     def reset_cost(self):

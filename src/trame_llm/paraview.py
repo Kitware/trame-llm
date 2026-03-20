@@ -1,3 +1,42 @@
+import os
+"""
+ParaView helpers for trame-llm.
+
+Data movement policy
+--------------------
+All analysis that touches field data runs server-side via ProgrammableFilter.
+Nothing large should move from pvserver to the Python client process.
+
+Key functions:
+
+    get_field_names(proxy) -> dict
+        Returns field names and component counts from proxy metadata only
+        (GetDataInformation). Zero data movement. Safe on any dataset size.
+
+    run_server_script(proxy, script_path, params, output_type, name) -> proxy
+        Reads a .py script file on the client, injects params as Python
+        assignments, and embeds the result as a ProgrammableFilter.Script.
+        The script executes on pvserver — no data crosses the connection.
+
+    fetch_table(proxy) -> dict
+        Fetches a small vtkTable from a ProgrammableFilter result.
+        Only call on proxies whose output is intentionally small (KPIs,
+        statistics, profiles). Never call on full field data.
+
+    fetch_data(proxy) -> vtkDataObject
+        RETAINED FOR CATALYST LIVE PATH ONLY. In Catalyst Live mode the
+        simulation already reduces data in-situ before extraction, so
+        fetching is safe. Do not call on full pvserver field data.
+
+    ensure_flat_input(proxy) -> (flat_proxy, None, cleanup)
+        Detects composite datasets using GetDataInformation() (no data
+        movement) and creates a MergeBlocks filter if needed.
+        Note: the second return value is always None (previously returned
+        the fetched data object — callers should use get_field_names() or
+        GetDataInformation() instead).
+"""
+
+import os
 from contextlib import suppress
 
 from paraview import servermanager, simple
@@ -26,19 +65,167 @@ def fetch_data(proxy):
     return proxy.GetClientSideObject().GetOutputDataObject(0)
 
 
-def set_producer_output(producer, vtk_data):
-    """Set output on a TrivialProducer, works in-process or client-server.
+def get_field_names(proxy) -> dict:
+    """Return field names and bounds from proxy metadata.
 
-    In-process: sets output directly via GetClientSideObject().
-    Client-server: sets on client side and marks modified to trigger push.
-    Note: for large geometry that must live server-side, prefer
-    create_polyline_source() or ProgrammableSource instead.
+    Uses GetDataInformation() — no data moves from pvserver to client.
+    Safe on arbitrarily large datasets.
+
+    Returns:
+        {
+          "point": {"FieldName": num_components, ...},
+          "cell":  {"FieldName": num_components, ...},
+          "bounds": [xmin, xmax, ymin, ymax, zmin, zmax],
+        }
     """
-    producer.GetClientSideObject().SetOutput(vtk_data)
+    simple.UpdatePipeline(proxy=proxy)
+    di = proxy.GetDataInformation()
+
+    def _extract(array_info):
+        result = {}
+        for i in range(array_info.GetNumberOfArrays()):
+            ai = array_info.GetArrayInformation(i)
+            result[ai.GetName()] = ai.GetNumberOfComponents()
+        return result
+
+    return {
+        "point": _extract(di.GetPointDataInformation()),
+        "cell":  _extract(di.GetCellDataInformation()),
+        "bounds": list(di.GetBounds()),
+    }
+
+
+def run_server_script(
+    proxy,
+    script_path: str,
+    params: dict | None = None,
+    output_type: str = "vtkTable",
+    name: str = "ServerAnalysis",
+) -> object:
+    """Run a Python analysis script server-side via ProgrammableFilter.
+
+    The script is read on the client and transmitted to pvserver as
+    ProgrammableFilter.Script — no file access needed on pvserver.
+
+    Parameters are injected at the top of the script as plain assignments:
+        FIELD_NAME = "pressure"
+        LOCATION   = "POINTS"
+
+    The script receives inputs[0] and writes results to output.
+
+    Args:
+        proxy:       Input ParaView proxy.
+        script_path: Absolute path to the .py script on the client.
+        params:      Dict of names → values injected into the script.
+        output_type: VTK output type string (default: "vtkTable").
+        name:        Registration name for the resulting proxy.
+
+    Returns:
+        ProgrammableFilter proxy.
+    """
+    with open(script_path) as f:
+        body = f.read()
+
+    if params:
+        injected = "\n".join(f"{k} = {v!r}" for k, v in params.items())
+        script = f"# --- injected parameters ---\n{injected}\n# ---\n\n{body}"
+    else:
+        script = body
+
+    pf = simple.ProgrammableFilter(Input=proxy, registrationName=name)
+    pf.OutputDataSetType = output_type
+    pf.Script = script
+    simple.UpdatePipeline(proxy=pf)
+    return pf
+
+
+def fetch_table(proxy) -> dict:
+    """Fetch a small vtkTable from a ProgrammableFilter result as a Python dict.
+
+    ONLY call on proxies whose output is a small result table (KPIs,
+    statistics, profiles). Never call on full field data.
+
+    Single-row columns are unwrapped to a scalar value.
+    """
+    simple.UpdatePipeline(proxy=proxy)
     if is_remote():
-        producer.SMProxy.MarkModified(None)
-        producer.UpdateVTKObjects()
+        table = servermanager.Fetch(proxy)
+    else:
+        table = proxy.GetClientSideObject().GetOutputDataObject(0)
+
+    result = {}
+    for i in range(table.GetNumberOfColumns()):
+        col = table.GetColumn(i)
+        name = col.GetName()
+        n = col.GetNumberOfValues()
+        values = [col.GetValue(j) for j in range(n)]
+        result[name] = values[0] if n == 1 else values
+    return result
+
+
+def set_producer_output(producer, vtk_data):
+    """Set output on a TrivialProducer, works in-process only.
+
+    In pvserver mode GetClientSideObject() returns None — use
+    create_table_source() or create_polyline_source() instead, which
+    generate the data server-side via ProgrammableSource.
+    """
+    client_obj = producer.GetClientSideObject()
+    if client_obj is None:
+        raise RuntimeError(
+            "set_producer_output: GetClientSideObject() returned None. "
+            "In pvserver mode use create_table_source() or create_polyline_source() "
+            "so data is generated server-side."
+        )
+    client_obj.SetOutput(vtk_data)
     simple.UpdatePipeline(proxy=producer)
+
+
+def create_table_source(columns: dict, name: str = "Table") -> object:
+    """Create a pipeline source containing a vtkTable, in-process or pvserver.
+
+    Args:
+        columns: Ordered dict of {column_name: [float, ...]} — all lists
+                 must be the same length.  String columns are not supported
+                 (field data / metadata should be added separately if needed).
+        name:    Registration name for the proxy.
+
+    Returns:
+        ParaView proxy whose output is a vtkTable.
+    """
+    if is_remote():
+        # ProgrammableSource executes on the server — embed column data in script
+        col_repr = repr({k: list(v) for k, v in columns.items()})
+        script = (
+            "import vtk\n"
+            f"columns = {col_repr}\n"
+            "table = vtk.vtkTable()\n"
+            "for col_name, values in columns.items():\n"
+            "    arr = vtk.vtkFloatArray()\n"
+            "    arr.SetName(col_name)\n"
+            "    for v in values:\n"
+            "        arr.InsertNextValue(float(v))\n"
+            "    table.AddColumn(arr)\n"
+            "output.ShallowCopy(table)\n"
+        )
+        src = simple.ProgrammableSource(registrationName=name)
+        src.OutputDataSetType = "vtkTable"
+        src.Script = script
+        simple.UpdatePipeline(proxy=src)
+        return src
+    else:
+        import vtk
+        table = vtk.vtkTable()
+        for col_name, values in columns.items():
+            arr = vtk.vtkFloatArray()
+            arr.SetName(col_name)
+            for v in values:
+                arr.InsertNextValue(float(v))
+            table.AddColumn(arr)
+        producer = simple.TrivialProducer(registrationName=name)
+        producer.GetClientSideObject().SetOutput(table)
+        simple.UpdatePipeline(proxy=producer)
+        return producer
 
 
 def create_polyline_source(points_3d, name="SampleLine"):
@@ -246,31 +433,30 @@ def ensure_flat_input(proxy):
             cleanup:    proxy to safe_delete when done, or None if
                         flat_proxy is the original or a reused filter
     """
-    data = fetch_data(proxy)
-    
-    if data is None:
-        return proxy, None, None
-    
+    simple.UpdatePipeline(proxy=proxy)
+    di = proxy.GetDataInformation()
+    dataset_type = di.GetDataSetTypeAsString()
+
     composite_types = (
         "vtkMultiBlockDataSet",
         "vtkPartitionedDataSet",
         "vtkPartitionedDataSetCollection",
     )
-    
-    if not any(data.IsA(t) for t in composite_types):
-        # Already flat — no intermediate needed
-        return proxy, data, None
-    
+
+    if not any(dataset_type == t for t in composite_types):
+        # Already flat — return proxy directly, no data movement
+        return proxy, None, None
+
     # Composite data — find or create MergeBlocks
     existing = find_existing_filter("MergeBlocks", proxy)
     if existing is not None:
-        data = fetch_data(existing)
-        return existing, data, None  # No cleanup — it's shared
-    
+        simple.UpdatePipeline(proxy=existing)
+        return existing, None, None  # No cleanup — it's shared
+
     # Create new MergeBlocks
     merge = simple.MergeBlocks(Input=proxy)
-    data = fetch_data(merge)
-    return merge, data, merge  # Caller owns cleanup
+    simple.UpdatePipeline(proxy=merge)
+    return merge, None, merge  # Caller owns cleanup
 
 
 from contextlib import contextmanager

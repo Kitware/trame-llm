@@ -198,22 +198,17 @@ class LLMClient:
         """Clear conversation history to start fresh."""
         self._last_response_id = None
 
+    # Electricity cost model (same assumptions as PlannerClient)
+    _ELEC_COST_INPUT_PER_TOKEN  = (350 / 1000) * 0.15 / 3600 / 400
+    _ELEC_COST_OUTPUT_PER_TOKEN = (350 / 1000) * 0.15 / 3600 / 8
+
     def get_cost(self) -> dict:
         """Get current session cost statistics."""
         model = self.config.model if self.config else "unknown"
-        
-        # Find pricing
-        model_key = model.lower() if model else "default"
-        pricing = self.MODEL_PRICING.get("default")
-        for key in self.MODEL_PRICING:
-            if key in model_key:
-                pricing = self.MODEL_PRICING[key]
-                break
-        
-        input_cost = (self._input_tokens / 1_000_000) * pricing["input"]
-        output_cost = (self._output_tokens / 1_000_000) * pricing["output"]
-        total_cost = input_cost + output_cost
-        
+        elec_cost = (
+            self._input_tokens  * self._ELEC_COST_INPUT_PER_TOKEN +
+            self._output_tokens * self._ELEC_COST_OUTPUT_PER_TOKEN
+        )
         return {
             "model": model,
             "llm_calls": self._llm_calls,
@@ -221,7 +216,8 @@ class LLMClient:
             "input_tokens": self._input_tokens,
             "output_tokens": self._output_tokens,
             "total_tokens": self._input_tokens + self._output_tokens,
-            "cost_usd": round(total_cost, 6),
+            "cost_usd": round(elec_cost, 6),
+            "cost_model": "electricity@$0.15/kWh, 350W system",
         }
 
     def reset_cost(self):
