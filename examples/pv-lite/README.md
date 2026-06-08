@@ -17,7 +17,8 @@ pip install . # you can use -e for development
 
 ## Configuration
 
-Create a `.env` file in the project root (or export the variables) before running:
+Create a `.env` file in the project root (or export the variables) before
+running:
 
 ```
 LLM_PROVIDER=anthropic      # openai | anthropic | gemini | llama
