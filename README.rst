@@ -18,6 +18,52 @@ Install the application/library
     pip install trame-llm
 
 
+Configuration
+----------------------------------------
+
+trame-llm is provider-agnostic and works with any OpenAI-compatible API.
+Set the following environment variables (e.g. in a ``.env`` file):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Variable
+     - Required
+     - Description
+   * - ``LLM_PROVIDER``
+     - No (default: ``openai``)
+     - One of ``openai``, ``anthropic``, ``gemini``, ``llama``
+   * - ``LLM_API_KEY``
+     - Yes
+     - API key for the chosen provider
+   * - ``LLM_MODEL``
+     - No
+     - Model name override. Each provider has a built-in default (see below)
+   * - ``LLM_BASEURL``
+     - No
+     - API endpoint override. Useful when pointing at a local Llama server
+
+Provider defaults when ``LLM_MODEL`` is not set:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Provider
+     - Default model
+   * - ``openai``
+     - ``gpt-4o``
+   * - ``anthropic``
+     - ``claude-opus-4-5``
+   * - ``gemini``
+     - ``gemini-2.0-flash``
+   * - ``llama``
+     - ``llama3``
+
+Example ``.env`` for Anthropic::
+
+    LLM_PROVIDER=anthropic
+    LLM_API_KEY=sk-ant-...
+
 Development setup
 ----------------------------------------
 
