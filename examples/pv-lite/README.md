@@ -28,12 +28,12 @@ LLM_API_KEY=your-key-here
 
 Provider defaults when `LLM_MODEL` is not set:
 
-| Provider  | Default model        |
-|-----------|----------------------|
-| openai    | gpt-4o               |
-| anthropic | claude-opus-4-5      |
-| gemini    | gemini-2.0-flash     |
-| llama     | llama3               |
+| Provider  | Default model    |
+| --------- | ---------------- |
+| openai    | gpt-4o           |
+| anthropic | claude-opus-4-5  |
+| gemini    | gemini-2.0-flash |
+| llama     | llama3           |
 
 Then you can run the example
 
