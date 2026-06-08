@@ -15,6 +15,27 @@ conda install -y paraview-trame-components
 pip install . # you can use -e for development
 ```
 
+## Configuration
+
+Create a `.env` file in the project root (or export the variables) before
+running:
+
+```
+LLM_PROVIDER=anthropic      # openai | anthropic | gemini | llama
+LLM_API_KEY=your-key-here
+# LLM_MODEL=claude-opus-4-5 # optional — each provider has a sensible default
+# LLM_BASEURL=http://...     # optional — override the API endpoint (useful for llama)
+```
+
+Provider defaults when `LLM_MODEL` is not set:
+
+| Provider  | Default model    |
+| --------- | ---------------- |
+| openai    | gpt-4o           |
+| anthropic | claude-opus-4-5  |
+| gemini    | gemini-2.0-flash |
+| llama     | llama3           |
+
 Then you can run the example
 
 ```

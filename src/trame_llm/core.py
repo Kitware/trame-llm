@@ -127,6 +127,7 @@ class ProviderConfig:
     name: str
     api_key: str | None
     base_url: str | None
+    default_model: str = "gpt-4"
 
 
 @dataclass
@@ -138,17 +139,32 @@ class LLMConfig:
     def load(self):
         load_dotenv()
         self.provider = os.getenv("LLM_PROVIDER", "openai")
-        self.model = os.getenv("LLM_MODEL", "gpt-4")
+        api_key = os.getenv("LLM_API_KEY", "")
         self.providers["openai"] = ProviderConfig(
             name="OpenAI",
-            api_key=os.getenv("OPENAI_API_KEY", ""),
-            base_url=os.getenv("OPENAI_BASEURL", "https://api.openai.com/v1"),
+            api_key=api_key,
+            base_url=os.getenv("LLM_BASEURL", "https://api.openai.com/v1"),
+            default_model="gpt-4o",
         )
         self.providers["llama"] = ProviderConfig(
             name="Llama",
-            api_key=os.getenv("LLAMA_API_KEY", ""),
-            base_url=os.getenv("LLAMA_BASEURL", "http://localhost:8000/v1"),
+            api_key=api_key,
+            base_url=os.getenv("LLM_BASEURL", "http://localhost:8000/v1"),
+            default_model="llama3",
         )
+        self.providers["anthropic"] = ProviderConfig(
+            name="Anthropic",
+            api_key=api_key,
+            base_url="https://api.anthropic.com/v1/",
+            default_model="claude-opus-4-5",
+        )
+        self.providers["gemini"] = ProviderConfig(
+            name="Gemini",
+            api_key=api_key,
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            default_model="gemini-2.0-flash",
+        )
+        self.model = os.getenv("LLM_MODEL") or self.active_provider.default_model
 
     @property
     def active_provider(self):
@@ -244,9 +260,11 @@ class LLMClient:
         self._available_tools = [
             {
                 "type": "function",
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool.inputSchema,
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.inputSchema,
+                },
             }
             for tool in available_tools
         ]
@@ -266,35 +284,23 @@ class LLMClient:
             return f"Error calling tool {tool_name}: {e!s}"
 
     def log_response(self, response):
-        error = response.error
-        incomplete = response.incomplete_details
-        # completed, failed, in_progress, cancelled, queued, incomplete
-        status = response.status
+        choice = response.choices[0]
+        finish_reason = choice.finish_reason
+        message = choice.message
 
-        if error:
-            self._progress(
-                ProgressType.ERROR, f"[{status}::{error.code}]: {error.message}"
-            )
+        if finish_reason == "length":
+            self._progress(ProgressType.INCOMPLETE, "Max tokens reached")
             return
 
-        if incomplete:
-            self._progress(ProgressType.INCOMPLETE, f"[{status}]: {incomplete.reason}")
+        if finish_reason == "content_filter":
+            self._progress(ProgressType.LLM_REFUSAL, "Content filtered")
             return
 
-        for resp_msg in response.output:
-            msg_type = resp_msg.type
+        if message.content:
+            self._progress(ProgressType.LLM_RESPONSE, message.content)
 
-            if msg_type == "function_call":
-                self._progress(ProgressType.MCP_SELECTION, f"Calling: {resp_msg.name}")
-            elif msg_type == "message":
-                for content in resp_msg.content:
-                    self._progress(ProgressType.LLM_RESPONSE, content.text)
-            else:
-                print("~" * 60)
-                print(f"{msg_type=}")
-                print("~" * 60)
-                print(resp_msg)
-                print("~" * 60)
+        for tc in message.tool_calls or []:
+            self._progress(ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}")
 
     async def process_prompt(self, user_message):
         """Process a command and return structured results for Trame integration"""
@@ -310,14 +316,18 @@ class LLMClient:
             # Step 3: LLM processing prompt
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
-            # Call LLM API (OpenAI-compatible)
-            previous_response_id = None
-            response = await self.openai_client.responses.create(
-                input=user_message,
+            tools = self.tools or None
+            messages = [
+                {
+                    "role": "system",
+                    "content": "You are a helpful assistant with several tools to help perform the query.",
+                },
+                {"role": "user", "content": user_message},
+            ]
+            response = await self.openai_client.chat.completions.create(
                 model=self.config.model,
-                previous_response_id=previous_response_id,
-                instructions="You are a helpful assistant with several tools to help perform the query.",
-                tools=self.tools,
+                messages=messages,
+                tools=tools,
             )
 
             iteration = 0
@@ -326,21 +336,17 @@ class LLMClient:
 
                 self.log_response(response)
 
-                function_calls = [
-                    item
-                    for item in response.output
-                    if hasattr(item, "type") and item.type == "function_call"
-                ]
+                tool_calls = response.choices[0].message.tool_calls
 
-                # If no function calls, we are done
-                if not function_calls:
+                # If no tool calls, we are done
+                if not tool_calls:
                     return
 
-                # Process ALL function calls from this iteration
-                function_outputs = []
-                for fc_item in function_calls:
-                    tool_name = fc_item.name
-                    arguments = json.loads(fc_item.arguments)
+                # Append assistant turn then all tool results
+                messages.append(response.choices[0].message)
+                for tc in tool_calls:
+                    tool_name = tc.function.name
+                    arguments = json.loads(tc.function.arguments)
                     mcp_result = await self.call_mcp_tool(tool_name, arguments)
                     output = json.dumps(mcp_result.structured_content)
                     if mcp_result.is_error:
@@ -349,22 +355,15 @@ class LLMClient:
                         for msg in mcp_result.content:
                             self._progress(ProgressType.MCP, msg.text)
 
-                    # Collect the function call output
-                    function_outputs.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": fc_item.call_id,
-                            "output": output,
-                        }
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tc.id, "content": output}
                     )
 
                 # Keep iterating
-                previous_response_id = response.id
-                response = await self.openai_client.responses.create(
-                    previous_response_id=previous_response_id,
-                    input=function_outputs,
+                response = await self.openai_client.chat.completions.create(
                     model=self.config.model,
-                    tools=self.tools,
+                    messages=messages,
+                    tools=tools,
                 )
 
             # We reach the max iterations
