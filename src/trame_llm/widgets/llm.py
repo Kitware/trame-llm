@@ -302,9 +302,25 @@ class Chat(v3.VCard):
         )
 
     def _on_progress(self, msg_type, msg):
-        # print("progress", msg_type, msg)
         if msg_type not in self._active_msg_types:
             return
+
+        # Strip markdown formatting for plain-text display
+        from trame_llm.core import ProgressType
+        if msg_type == ProgressType.LLM_RESPONSE:
+            import re
+            text = msg
+            # Remove headers (### Heading → Heading)
+            text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+            # Remove bold/italic (**text** → text, *text* → text)
+            text = re.sub(r'\*{1,3}([^*]+)\*{1,3}', r'\1', text)
+            # Remove inline code (`text` → text)
+            text = re.sub(r'`([^`]+)`', r'\1', text)
+            # Remove code blocks
+            text = re.sub(r'```[^\n]*\n.*?```', '', text, flags=re.DOTALL)
+            # Clean up extra blank lines
+            text = re.sub(r'\n{3,}', '\n\n', text).strip()
+            msg = text
 
         self.history = [
             *self.history,
