@@ -512,24 +512,32 @@ class ParaViewMCP:
         The value set to the action parameter must only be 'hide' or 'show'.
         """
         print(f"show_or_hide '{action}' on '{proxy_name}'")
-        if proxy_name is not None:
-            self.activate_proxy(proxy_name)
-
-        if self.active_source is None:
-            return "Could not find a proxy to activate"
-
+        # Look the proxy up without activating it: activation makes the app fetch a
+        # representation, which fails for sources that cannot be shown in this view.
         proxy = self.active_source
+        if proxy_name is not None:
+            match = self.match_name(proxy_name, self.list_existing_proxies())
+            if match is None:
+                return f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"
+            proxy = simple.FindSource(match)
+
+        if proxy is None:
+            return "Could not find a proxy to show or hide"
+
         name = self.get_proxy_name(proxy)
 
         if action == "hide":
-            simple.Hide(proxy)
+            simple.Hide(proxy, self.active_view)
             self.pipeline_changed()
             self.render()
 
             return f"Hide the proxy {name}"
 
         if action == "show":
-            simple.Show(self.active_source)
+            try:
+                simple.Show(proxy, self.active_view)
+            except RuntimeError as e:
+                return f"{name} cannot be shown in this view: {e}"
             self.pipeline_changed()
             self.render()
 
