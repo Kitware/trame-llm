@@ -78,6 +78,7 @@ class PlannerClient:
         summarizer: Callable[[list[dict]], dict] | None = None,
         history_length: int = 5,
         cost_model=None,
+        domain_prompt: str = "",
     ):
         self.config = LLMConfig()
         self.openai_client = None
@@ -102,6 +103,8 @@ class PlannerClient:
         self._on_step_complete = None
         
         self.usage = UsageTracker(cost_model)
+        self.domain_prompt = domain_prompt
+        self._mcp_instructions = []
         
         # Conversation history
         self._history: list[dict] = []  # [{user, actions, created, response}]
@@ -237,7 +240,9 @@ class PlannerClient:
         config = controller.mcp if hasattr(controller, 'mcp') else controller.get_mcp()
         config = dict(config)  # Copy to avoid mutation
         resources = config.pop("resources", {})
-        
+        if instructions := (config.get("instructions") or "").strip():
+            self._mcp_instructions.append(instructions)
+
         mcp = FastMCP(**config)
         if resources:
             for k, v in resources.items():
@@ -381,9 +386,12 @@ IMPORTANT: Do not recreate visualizations that already exist. If user asks to mo
 
 """
         
-        return f"""You are a CFD analysis planner. Given a user request, output a JSON execution plan.
+        guidance = "\n\n".join(p for p in [self.domain_prompt, *self._mcp_instructions] if p)
+        guidance_section = f"Guidance:\n{guidance}\n\n" if guidance else ""
 
-{history_section}{data_section}Available tools:
+        return f"""You plan the tool calls for an assistant. Given a user request, output a JSON execution plan.
+
+{guidance_section}{history_section}{data_section}Available tools:
 {chr(10).join(tool_list)}
 
 Output format (JSON only, no explanation):
@@ -398,8 +406,7 @@ Rules:
 - Output ONLY valid JSON, no markdown, no explanation
 - Include all steps needed to fulfill the request
 - Use correct parameter names from the tool list
-- Only use visualization tools if the required fields exist in the data
-- If the data doesn't have velocity/vorticity fields, don't plan vortex visualizations
+- Only plan steps whose required inputs, such as data fields, exist in the current data
 - Do NOT recreate filters that already exist - modify them instead
 - If request cannot be fulfilled with available data, output {{"steps": [], "error": "reason"}}
 - If request is unclear, output {{"steps": [], "clarification": "question"}}
@@ -548,13 +555,14 @@ Rules:
     
     def _build_interpreter_prompt(self) -> str:
         """Build the system prompt for interpretation."""
-        return """You are a CFD expert interpreting analysis results.
+        domain = f"\n{self.domain_prompt}\n" if self.domain_prompt else ""
+        return f"""You interpret the results of the tool calls made for a user's request.
 
 Given the user's original request and the execution results, provide:
 1. Direct answer to their question
-2. Physical interpretation of what the results show
-3. Any relevant engineering insights
-
+2. Interpretation of what the results show
+3. Any relevant insights
+{domain}
 Be concise. Focus on insight, not recounting what was done.
 Do not list the steps that were executed.
 """

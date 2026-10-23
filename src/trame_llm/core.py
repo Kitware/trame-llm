@@ -91,7 +91,9 @@ class LLMConfig:
 class LLMClient:
     """LLM client using chat.completions — compatible with Ollama, LM Studio, and OpenAI."""
 
-    def __init__(self, max_iteractions=5, cost_model=None):
+    DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant with several tools to help perform the query."
+
+    def __init__(self, max_iteractions=5, cost_model=None, system_prompt: str | None = None):
         self.openai_client = None
         self._available_tools = []
         self._available_resources = []
@@ -104,6 +106,12 @@ class LLMClient:
         self._max_iteractions = max_iteractions
         self._messages = []   # conversation history for chat.completions
         self.usage = UsageTracker(cost_model)
+        self.system_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
+        self._mcp_instructions = []
+
+    def system_message(self) -> str:
+        """The system prompt followed by the instructions of each registered MCP."""
+        return "\n\n".join([self.system_prompt, *self._mcp_instructions])
 
     @property
     def max_iteractions(self):
@@ -126,8 +134,10 @@ class LLMClient:
         self.usage.reset()
 
     def register_mcp(self, controller):
-        config = controller.mcp
+        config = dict(controller.mcp)
         resources = config.pop("resources", {})
+        if instructions := (config.get("instructions") or "").strip():
+            self._mcp_instructions.append(instructions)
         mcp = FastMCP(**config)
         if resources:
             for k, v in resources.items():
@@ -280,16 +290,7 @@ class LLMClient:
 
             # Build or extend message history for conversation continuity
             if not self._messages:
-                self._messages.append({
-                    "role": "system",
-                    "content": (
-                        "You are a CFD visualization assistant. "
-                        "When the user asks you to do something, call the appropriate tool directly. "
-                        "Do not explain what you are about to do — just call the tool. "
-                        "After receiving tool results, provide a concise interpretation. "
-                        "Do not suggest further tool calls in your text responses."
-                    ),
-                })
+                self._messages.append({"role": "system", "content": self.system_message()})
             self._messages.append({"role": "user", "content": user_message})
 
             iteration = 0
