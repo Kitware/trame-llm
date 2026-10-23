@@ -77,6 +77,7 @@ class ParaViewMCP:
             "tools": [
                 self.create,
                 self.list_properties,
+                self.list_compatible_filters,
                 self.update_integer_property,
                 self.update_float_property,
                 self.update_list_property,
@@ -123,6 +124,69 @@ class ParaViewMCP:
             result[key] = getattr(servermanager.filters, key).__doc__
 
         return result
+
+    def list_compatible_filters(self, proxy_name: str | None = None) -> dict:
+        """
+        List filters that can accept the specified proxy (or active proxy) as input.
+
+        This checks ParaView's input domain validation to determine compatibility.
+
+        Args:
+            proxy_name: Name of proxy to check. If None, uses active source.
+
+        Returns:
+            dict with 'proxy' and 'compatible_filters' (names of filters that accept this input)
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": "No proxy specified or active"}
+
+        # Map Python names to XML names (ParaView internal names differ)
+        filter_xml_map = {
+            "Slice": "Cut",
+            "Clip": "Clip",
+            "Contour": "Contour",
+            "StreamTracer": "StreamTracer",
+            "Glyph": "Glyph",
+            "Calculator": "Calculator",
+            "Gradient": "Gradient",
+            "Threshold": "Threshold",
+            "ExtractSurface": "DataSetSurfaceFilter",
+            "IntegrateVariables": "IntegrateAttributes",
+            "PlotOverLine": "ProbeLine",
+            "CellDatatoPointData": "CellDataToPointData",
+            "PointDatatoCellData": "PointDataToCellData",
+            "Transform": "Transform",
+            "Warp": "WarpByScalar",
+            "WarpByVector": "WarpVector",
+            "MergeBlocks": "MergeBlocks",
+            "ExtractBlock": "ExtractBlock",
+        }
+
+        pxm = servermanager.ProxyManager()
+        compatible = []
+
+        for py_name, xml_name in filter_xml_map.items():
+            proto = pxm.GetPrototypeProxy("filters", xml_name)
+            if not proto:
+                continue
+            inp = proto.GetProperty("Input")
+            if not inp:
+                continue
+            try:
+                inp.SetInputConnection(0, proxy.SMProxy, 0)
+                if inp.IsInDomains() == 1:
+                    compatible.append(py_name)
+            except Exception:
+                pass
+            finally:
+                # Prototypes are shared; leave them without an input.
+                inp.RemoveAllProxies()
+
+        return {
+            "proxy": self.get_proxy_name(proxy),
+            "compatible_filters": compatible,
+        }
 
     def create(self, proxy_name: str) -> str:
         """
