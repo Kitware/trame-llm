@@ -423,7 +423,7 @@ class ParaViewMCP:
                 DiffuseColor=rgb,
             )
             self.render()
-            return "updated the color of {proxy_name} to the color {rgb}"
+            return f"updated the color of {proxy_name} to the color {rgb}"
 
         if field_name is not None:
             field_mapping = self.available_fields()
@@ -450,7 +450,7 @@ class ParaViewMCP:
                 rep.SetScalarBarVisibility(view, True)
 
             self.render()
-            return "updated the color of {proxy_name} to the field {field_name}"
+            return f"updated the color of {proxy_name} to the field {field_name}"
 
         return "Not possible"
 
@@ -535,4 +535,4 @@ class ParaViewMCP:
 
             return f"Show the proxy {name}"
 
-        return "I was planning to update the visibility of a representation but I don't know what you mean by {action}"
+        return f"I was planning to update the visibility of a representation but I don't know what you mean by {action}"
