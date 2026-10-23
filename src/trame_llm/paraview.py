@@ -362,7 +362,25 @@ class ParaViewMCP:
             valid_name = self.match_name(field_name, field_mapping.keys())
             if valid_name is None:
                 return f"Could not find field {field_name} in {list(field_mapping)}"
+
+            # Hide every scalar bar first so the previous field's bar does not linger.
+            view = simple.GetActiveView()
+            if view:
+                for src in simple.GetSources().values():
+                    try:
+                        disp = simple.GetDisplayProperties(src, view)
+                        if disp and getattr(disp, "LookupTable", None):
+                            sb = simple.GetScalarBar(disp.LookupTable, view)
+                            if sb:
+                                sb.Visibility = 0
+                    except Exception:
+                        pass
+
             simple.ColorBy(rep, (field_mapping[valid_name], valid_name))
+            rep.RescaleTransferFunctionToDataRange(True, False)
+            if view:
+                rep.SetScalarBarVisibility(view, True)
+
             self.render()
             return "updated the color of {proxy_name} to the field {field_name}"
 
