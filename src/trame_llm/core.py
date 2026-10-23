@@ -1,11 +1,14 @@
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 
 from dotenv import load_dotenv
 from fastmcp import Client, FastMCP
 from openai import AsyncOpenAI
+
+from .usage import UsageTracker
 
 DEFAULT_STYLE = {
     "icon": "mdi-dots-horizontal",
@@ -14,90 +17,20 @@ DEFAULT_STYLE = {
 }
 
 MSG_STYLES = {
-    "request": {
-        "color": "blue-lighten-3",
-        "class": "mb-1 mr-2",
-        "border": "start",
-        "can_replay": True,
-    },
-    "user": {
-        "icon": "mdi-account",
-        "color": "blue-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "llm": {
-        "icon": "mdi-brain",
-        "color": "purple-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "llm-response": {
-        "icon": "mdi-brain",
-        "color": "purple-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp-selection": {
-        "icon": "mdi-source-branch",
-        "color": "blue-lighten-4",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp": {
-        "icon": "mdi-cog",
-        "color": "blue-lighten-5",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp-error": {
-        "icon": "mdi-cog",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "tool": {
-        "icon": "mdi-hammer",
-        "color": "yellow-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "result": {
-        "icon": "mdi-check",
-        "color": "green-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "complete": {
-        "icon": "mdi-flag-checkered",
-        "color": "teal-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "incomplete": {
-        "icon": "mdi-chat-processing-outline",
-        "color": "orange-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "error": {
-        "icon": "mdi-alert",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "refusal": {
-        "icon": "mdi-account-remove",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "max-iteration": {
-        "icon": "mdi-refresh-auto",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
+    "request": {"color": "blue-lighten-3", "class": "mb-1 mr-2", "border": "start", "can_replay": True},
+    "user": {"icon": "mdi-account", "color": "blue-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "llm": {"icon": "mdi-brain", "color": "purple-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "llm-response": {"icon": "mdi-brain", "color": "purple-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "mcp-selection": {"icon": "mdi-source-branch", "color": "blue-lighten-4", "class": "mb-1 ml-2", "border": "end"},
+    "mcp": {"icon": "mdi-cog", "color": "blue-lighten-5", "class": "mb-1 ml-2", "border": "end"},
+    "mcp-error": {"icon": "mdi-cog", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "tool": {"icon": "mdi-hammer", "color": "yellow-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "result": {"icon": "mdi-check", "color": "green-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "complete": {"icon": "mdi-flag-checkered", "color": "teal-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "incomplete": {"icon": "mdi-chat-processing-outline", "color": "orange-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "error": {"icon": "mdi-alert", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "refusal": {"icon": "mdi-account-remove", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "max-iteration": {"icon": "mdi-refresh-auto", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
 }
 
 
@@ -156,19 +89,9 @@ class LLMConfig:
 
 
 class LLMClient:
-    # Pricing per 1M tokens (update as needed)
-    MODEL_PRICING = {
-        "gpt-4o": {"input": 2.50, "output": 10.00},
-        "gpt-4o-mini": {"input": 0.15, "output": 0.60},
-        "gpt-4-turbo": {"input": 10.00, "output": 30.00},
-        "gpt-4": {"input": 30.00, "output": 60.00},
-        "gpt-3.5-turbo": {"input": 0.50, "output": 1.50},
-        "gpt-5-mini": {"input": 0.15, "output": 0.60},
-        "default": {"input": 1.00, "output": 3.00},
-    }
+    """LLM client using chat.completions — compatible with Ollama, LM Studio, and OpenAI."""
 
-    def __init__(self, max_iteractions=5):
-        """Initialize the LLM client with MCP integration"""
+    def __init__(self, max_iteractions=5, cost_model=None):
         self.openai_client = None
         self._available_tools = []
         self._available_resources = []
@@ -179,12 +102,8 @@ class LLMClient:
         self._progress_handler = None
         self.is_initialized = False
         self._max_iteractions = max_iteractions
-        self._last_response_id = None  # For conversation continuity
-        # Cost tracking
-        self._input_tokens = 0
-        self._output_tokens = 0
-        self._tool_calls = 0
-        self._llm_calls = 0
+        self._messages = []   # conversation history for chat.completions
+        self.usage = UsageTracker(cost_model)
 
     @property
     def max_iteractions(self):
@@ -196,36 +115,15 @@ class LLMClient:
 
     def clear_conversation(self):
         """Clear conversation history to start fresh."""
-        self._last_response_id = None
-
-    # Electricity cost model (same assumptions as PlannerClient)
-    _ELEC_COST_INPUT_PER_TOKEN  = (350 / 1000) * 0.15 / 3600 / 400
-    _ELEC_COST_OUTPUT_PER_TOKEN = (350 / 1000) * 0.15 / 3600 / 8
+        self._messages = []
 
     def get_cost(self) -> dict:
-        """Get current session cost statistics."""
-        model = self.config.model if self.config else "unknown"
-        elec_cost = (
-            self._input_tokens  * self._ELEC_COST_INPUT_PER_TOKEN +
-            self._output_tokens * self._ELEC_COST_OUTPUT_PER_TOKEN
-        )
-        return {
-            "model": model,
-            "llm_calls": self._llm_calls,
-            "tool_calls": self._tool_calls,
-            "input_tokens": self._input_tokens,
-            "output_tokens": self._output_tokens,
-            "total_tokens": self._input_tokens + self._output_tokens,
-            "cost_usd": round(elec_cost, 6),
-            "cost_model": "electricity@$0.15/kWh, 350W system",
-        }
+        """Session usage: calls, tokens, model time, and cost if a cost model is set."""
+        return self.usage.summary(self.config.model if self.config else None)
 
     def reset_cost(self):
-        """Reset cost tracking counters."""
-        self._input_tokens = 0
-        self._output_tokens = 0
-        self._tool_calls = 0
-        self._llm_calls = 0
+        """Reset the session usage counters."""
+        self.usage.reset()
 
     def register_mcp(self, controller):
         config = controller.mcp
@@ -252,7 +150,6 @@ class LLMClient:
             self._progress_handler(msg_type, msg)
 
     async def read_resource(self, uri: str) -> str:
-        """Read a resource by URI."""
         try:
             mcp = self._resource_uri_2_mcp.get(uri)
             if mcp:
@@ -268,63 +165,25 @@ class LLMClient:
             return f"No MCP found for resource {uri}"
         except Exception as e:
             return f"Error reading resource {uri}: {e!s}"
-    
-    async def _read_all_resources(self) -> str:
-        """Read all available resources and format as context string."""
-        lines = []
-        for resource in self._available_resources:
-            uri = resource["uri"]
-            name = resource.get("name", uri)
-            try:
-                content = await self.read_resource(uri)
-                lines.append(f"[{name}]\n{content}")
-            except Exception as e:
-                lines.append(f"[{name}]\nError: {e}")
-        return "\n\n".join(lines)
-    
-    async def _read_small_resources(self, max_per_resource: int = 2000, max_total: int = 10000) -> str:
-        """Read resources that fit within size limits."""
-        lines = []
-        total_size = 0
-        
-        for resource in self._available_resources:
-            uri = resource["uri"]
-            name = resource.get("name", uri)
-            try:
-                content = await self.read_resource(uri)
-                if len(content) <= max_per_resource and total_size + len(content) <= max_total:
-                    lines.append(f"[{name}]\n{content}")
-                    total_size += len(content)
-            except Exception:
-                pass  # Skip resources that fail to read
-        
-        return "\n\n".join(lines)
 
     async def initialize(self, **_):
-        """Initialize LLM client based on configuration"""
         if self.is_initialized:
             return
-
         self.is_initialized = True
         self.config.load()
         provider = self.config.active_provider
-        
+
         print(f"[LLM INIT] Provider: {self.config.provider}")
         print(f"[LLM INIT] Model: {self.config.model}")
         print(f"[LLM INIT] Base URL: {provider.base_url if provider else 'None'}")
         print(f"[LLM INIT] API Key set: {bool(provider.api_key) if provider else 'None'}")
 
         if provider is None:
-            msg = f"Unsupported LLM provider: {self.config.provider}"
-            raise ValueError(msg)
-
+            raise ValueError(f"Unsupported LLM provider: {self.config.provider}")
         if not provider.api_key:
-            msg = f"{provider.name} API key is not set"
-            raise ValueError(msg)
-
+            raise ValueError(f"{provider.name} API key is not set")
         if not provider.base_url:
-            msg = f"{provider.name} base URL is not set"
-            raise ValueError(msg)
+            raise ValueError(f"{provider.name} base URL is not set")
 
         self.openai_client = AsyncOpenAI(
             api_key=provider.api_key,
@@ -333,24 +192,19 @@ class LLMClient:
         await self._discover_mcp_tools()
 
     async def _discover_mcp_tools(self):
-        """Discover available MCP tools and resources using on-demand server"""
         available_tools = []
         available_resources = []
         try:
             for mcp in self._mcps:
                 async with Client(mcp) as client:
-                    # Discover tools
                     tools_result = await client.list_tools()
                     available_tools.extend(tools_result)
                     for tool in tools_result:
                         self._tool_name_2_mcp[tool.name] = mcp
-                    
-                    # Discover resources
                     resources_result = await client.list_resources()
                     for resource in resources_result:
                         available_resources.append(resource)
                         self._resource_uri_2_mcp[str(resource.uri)] = mcp
-
         except Exception as e:
             print(e)
             available_tools = []
@@ -360,16 +214,18 @@ class LLMClient:
         print(f"{len(available_resources)} resources discovered")
         print("-" * 60)
 
+        # chat.completions tool format: nested under "function" key
         self._available_tools = [
             {
                 "type": "function",
-                "name": tool.name,
-                "description": tool.description,
-                "parameters": tool.inputSchema,
+                "function": {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.inputSchema,
+                },
             }
             for tool in available_tools
         ]
-        
         self._available_resources = [
             {
                 "uri": str(resource.uri),
@@ -380,157 +236,250 @@ class LLMClient:
         ]
 
     async def call_mcp_tool(self, tool_name, arguments):
-        """Call an MCP tool using on-demand server"""
         try:
             mcp = self._tool_name_2_mcp.get(tool_name)
             if mcp:
                 async with Client(mcp) as client:
                     return await client.call_tool(tool_name, arguments=arguments)
-
             return f"No MCP found for tool {tool_name}"
         except Exception as e:
             return f"Error calling tool {tool_name}: {e!s}"
-        
+
     async def read_mcp_resource(self, uri):
         mcp = self._resource_uri_2_mcp.get(uri)
-
         async with Client(mcp) as client:
             return await client.read_resource(uri)
 
-    def log_response(self, response):
-        error = response.error
-        incomplete = response.incomplete_details
-        # completed, failed, in_progress, cancelled, queued, incomplete
-        status = response.status
-        
-        # Track usage/cost
-        if hasattr(response, 'usage') and response.usage:
-            usage = response.usage
-            input_tokens = getattr(usage, 'input_tokens', 0) or getattr(usage, 'prompt_tokens', 0) or 0
-            output_tokens = getattr(usage, 'output_tokens', 0) or getattr(usage, 'completion_tokens', 0) or 0
-            self._input_tokens += input_tokens
-            self._output_tokens += output_tokens
-            self._llm_calls += 1
-            
-            # Calculate running cost (gpt-5-mini: $0.25/$2 per 1M tokens)
-            cost = (self._input_tokens * 0.25 + self._output_tokens * 2.0) / 1_000_000
-            print(f"[COST] +{input_tokens} in, +{output_tokens} out → total: {self._input_tokens:,}/{self._output_tokens:,} tokens (${cost:.4f})")
+    def log_response(self, response, elapsed: float = 0.0):
+        """Record usage and report progress for a chat.completions response."""
+        self.usage.record_response(response, elapsed)
+
+        msg = response.choices[0].message if response.choices else None
+        if msg is None:
+            return
+        if msg.refusal:
+            self._progress(ProgressType.LLM_REFUSAL, msg.refusal)
+            return
+        if msg.tool_calls:
+            for tc in msg.tool_calls:
+                self._progress(ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}")
+        elif msg.content:
+            self._progress(ProgressType.LLM_RESPONSE, msg.content)
         else:
-            print(f"[COST] No usage data in response (status={status})")
-
-        if error:
-            self._progress(
-                ProgressType.ERROR, f"[{status}::{error.code}]: {error.message}"
-            )
-            return
-
-        if incomplete:
-            self._progress(ProgressType.INCOMPLETE, f"[{status}]: {incomplete.reason}")
-            return
-
-        for resp_msg in response.output:
-            msg_type = resp_msg.type
-
-            if msg_type == "function_call":
-                self._progress(ProgressType.MCP_SELECTION, f"Calling: {resp_msg.name}")
-            elif msg_type == "message":
-                for content in resp_msg.content:
-                    self._progress(ProgressType.LLM_RESPONSE, content.text)
-            else:
-                print("~" * 60)
-                print(f"{msg_type=}")
-                print("~" * 60)
-                print(resp_msg)
-                print("~" * 60)
+            print(f"[LLM] finish_reason={response.choices[0].finish_reason}, no content or tool_calls")
 
     async def process_prompt(self, user_message):
-        """Process a command and return structured results for Trame integration"""
+        """Process a prompt using chat.completions — works with Ollama, LM Studio, OpenAI."""
         try:
-            # Step 1: User prompt received
             self._progress(ProgressType.USER, "User prompt received")
 
-            # Step 2: Check if client is initialized
             if self.openai_client is None:
-                msg = "LLM client not initialized"
-                raise ValueError(msg)
+                raise ValueError("LLM client not initialized")
 
-            # Step 3: LLM processing prompt
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
-            # Instructions only - resources are lazy-loaded via MCP protocol
-            instructions = "You are a helpful assistant with several tools to help perform the query."
-
-            # Call LLM API (OpenAI-compatible) - use last response ID for continuity
-            response = await self.openai_client.responses.create(
-                input=user_message,
-                model=self.config.model,
-                previous_response_id=self._last_response_id,
-                instructions=instructions,
-                tools=self.tools,
-            )
+            # Build or extend message history for conversation continuity
+            if not self._messages:
+                self._messages.append({
+                    "role": "system",
+                    "content": (
+                        "You are a CFD visualization assistant. "
+                        "When the user asks you to do something, call the appropriate tool directly. "
+                        "Do not explain what you are about to do — just call the tool. "
+                        "After receiving tool results, provide a concise interpretation. "
+                        "Do not suggest further tool calls in your text responses."
+                    ),
+                })
+            self._messages.append({"role": "user", "content": user_message})
 
             iteration = 0
             while iteration < self._max_iteractions:
                 iteration += 1
 
-                self.log_response(response)
+                t0 = time.perf_counter()
+                response = await self.openai_client.chat.completions.create(
+                    model=self.config.model,
+                    messages=self._messages,
+                    tools=self.tools or None,
+                    temperature=0.0,
+                )
+                elapsed = time.perf_counter() - t0
 
-                function_calls = [
-                    item
-                    for item in response.output
-                    if hasattr(item, "type") and item.type == "function_call"
-                ]
+                self.log_response(response, elapsed)
 
-                # If no function calls, we are done
-                if not function_calls:
-                    self._last_response_id = response.id  # Save for next prompt
+                msg = response.choices[0].message
+
+                # Ollama embeds tool calls in content in various formats.
+                # Collect ALL matches across all patterns.
+                if not msg.tool_calls and msg.content:
+                    import re as _re, uuid
+                    from openai.types.chat.chat_completion_message_tool_call import (
+                        ChatCompletionMessageToolCall, Function
+                    )
+                    # Strip leaked chat-template tokens (Ollama artifact)
+                    content_str = _re.sub(r'<\|im_\w+\|>', '', msg.content).strip()
+                    # Also fix common JSON corruption: missing opening quote on "name"
+                    content_str = _re.sub(r'\{name":', '{"name":', content_str)
+                    known_tools = {t["function"]["name"] for t in self.tools}
+                    tool_params = {
+                        t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties", {})
+                        for t in self.tools
+                    }
+
+                    def _declared_types(schema):
+                        types = set()
+                        for s in [schema, *schema.get("anyOf", []), *schema.get("oneOf", [])]:
+                            t = s.get("type")
+                            types.update(t if isinstance(t, list) else [t] if t else [])
+                        return types - {"null"}
+
+                    def _scalar_param_given_list(tool_name, args):
+                        params = tool_params.get(tool_name, {})
+                        for key, value in args.items():
+                            types = _declared_types(params.get(key, {}))
+                            if isinstance(value, list) and types and "array" not in types:
+                                return key
+                        return None
+
+                    fake_tcs = []
+                    seen_names = set()
+
+                    def _make_tc(name, args):
+                        if name in seen_names:
+                            return
+                        seen_names.add(name)
+                        fake_tcs.append(ChatCompletionMessageToolCall(
+                            id=f"call_{uuid.uuid4().hex[:8]}",
+                            type="function",
+                            function=Function(
+                                name=name,
+                                arguments=json.dumps(args),
+                            )
+                        ))
+
+                    # Find all JSON-like objects including nested {}.
+                    # Use a simple brace-balanced extractor instead of regex.
+                    def _extract_json_objects(s):
+                        results = []
+                        depth = 0
+                        start = -1
+                        for i, ch in enumerate(s):
+                            if ch == '{':
+                                if depth == 0:
+                                    start = i
+                                depth += 1
+                            elif ch == '}':
+                                depth -= 1
+                                if depth == 0 and start != -1:
+                                    results.append(s[start:i+1])
+                                    start = -1
+                        return results
+
+                    # Pattern 1: JSON objects with nested braces
+                    for candidate in _extract_json_objects(content_str):
+                        try:
+                            parsed = json.loads(candidate)
+                            if isinstance(parsed, dict) and parsed.get("name") in known_tools:
+                                _make_tc(parsed["name"], parsed.get("arguments", {}))
+                        except json.JSONDecodeError:
+                            pass
+
+                    # Pattern 2: "tool_name {}" or "tool_name {"key": val}"
+                    if not fake_tcs:
+                        for m in _re.finditer(
+                            r'\b(' + '|'.join(_re.escape(t) for t in known_tools) + r')\s+(\{[^{}]*\})',
+                            content_str
+                        ):
+                            try:
+                                args = json.loads(m.group(2))
+                                _make_tc(m.group(1), args)
+                            except json.JSONDecodeError:
+                                _make_tc(m.group(1), {})
+
+                    # Pattern 3: bare "tool_name" on a line with no args
+                    if not fake_tcs:
+                        for line in content_str.splitlines():
+                            name = line.strip()
+                            if name in known_tools:
+                                _make_tc(name, {})
+
+                    if fake_tcs:
+                        # A list passed where the schema declares a scalar becomes one call
+                        # per value (x_over_chord=[0.2, 0.4] -> 2 calls). Array parameters
+                        # such as contour values or rgb are passed through unchanged.
+                        expanded = []
+                        for tc in fake_tcs:
+                            try:
+                                args = json.loads(tc.function.arguments)
+                            except json.JSONDecodeError:
+                                expanded.append(tc)
+                                continue
+                            list_key = _scalar_param_given_list(tc.function.name, args)
+                            if list_key:
+                                for val in args[list_key]:
+                                    new_args = {**args, list_key: val}
+                                    expanded.append(ChatCompletionMessageToolCall(
+                                        id=f"call_{uuid.uuid4().hex[:8]}",
+                                        type="function",
+                                        function=Function(
+                                            name=tc.function.name,
+                                            arguments=json.dumps(new_args),
+                                        )
+                                    ))
+                            else:
+                                expanded.append(tc)
+                        fake_tcs = expanded
+                        names = [tc.function.name for tc in fake_tcs]
+                        print(f"[LLM] Normalized {len(fake_tcs)} content tool call(s): {names}")
+                        msg.tool_calls = fake_tcs
+                        msg.content = None
+                print(f"[LLM DEBUG] finish_reason={response.choices[0].finish_reason}")
+                print(f"[LLM DEBUG] content={repr(msg.content)}")
+                print(f"[LLM DEBUG] tool_calls={msg.tool_calls}")
+
+                # Append assistant turn to history (only include non-None fields)
+                assistant_msg = {"role": "assistant"}
+                if msg.content:
+                    assistant_msg["content"] = msg.content
+                if msg.tool_calls:
+                    assistant_msg["tool_calls"] = [tc.model_dump() for tc in msg.tool_calls]
+                self._messages.append(assistant_msg)
+
+                # No tool calls → done
+                if not msg.tool_calls:
+                    self._progress(ProgressType.COMPLETE, "Done")
                     return
 
-                # Process ALL function calls from this iteration
-                function_outputs = []
-                for fc_item in function_calls:
-                    tool_name = fc_item.name
-                    arguments = json.loads(fc_item.arguments)
+                # Execute all tool calls and collect results
+                for tc in msg.tool_calls:
+                    tool_name = tc.function.name
+                    arguments = json.loads(tc.function.arguments)
                     mcp_result = await self.call_mcp_tool(tool_name, arguments)
-                    self._tool_calls += 1  # Track tool call
-                    
-                    # Handle string error returns from call_mcp_tool
+                    self.usage.record_tool_call()
+
                     if isinstance(mcp_result, str):
-                        output = json.dumps({"error": mcp_result})
+                        content = json.dumps({"error": mcp_result})
                         self._progress(ProgressType.MCP_ERROR, mcp_result)
                     else:
-                        output = json.dumps(mcp_result.structured_content)
+                        content = json.dumps(mcp_result.structured_content)
                         if mcp_result.is_error:
                             self._progress(ProgressType.MCP_ERROR, str(mcp_result))
                         else:
-                            for msg in mcp_result.content:
-                                self._progress(ProgressType.MCP, msg.text)
+                            for m in mcp_result.content:
+                                self._progress(ProgressType.MCP, m.text)
 
-                    # Collect the function call output
-                    function_outputs.append(
-                        {
-                            "type": "function_call_output",
-                            "call_id": fc_item.call_id,
-                            "output": output,
-                        }
-                    )
+                    self._messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": content,
+                    })
 
-                # Keep iterating
-                previous_response_id = response.id
-                response = await self.openai_client.responses.create(
-                    previous_response_id=previous_response_id,
-                    input=function_outputs,
-                    model=self.config.model,
-                    tools=self.tools,
-                )
-
-            # We reach the max iterations
-            self._last_response_id = response.id  # Save for next prompt
             self._progress(
                 ProgressType.MAX_ITERATION,
                 f"We reached the limit of iterations ({self._max_iteractions}).",
             )
-            self.log_response(response)
 
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self._progress(ProgressType.ERROR, str(e))
