@@ -8,6 +8,7 @@ from dotenv import load_dotenv
 from fastmcp import Client, FastMCP
 from openai import AsyncOpenAI
 
+from .history import compact_tool_results
 from .usage import UsageTracker
 
 DEFAULT_STYLE = {
@@ -93,7 +94,20 @@ class LLMClient:
 
     DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant with several tools to help perform the query."
 
-    def __init__(self, max_iteractions=5, cost_model=None, system_prompt: str | None = None):
+    def __init__(
+        self,
+        max_iteractions=5,
+        cost_model=None,
+        system_prompt: str | None = None,
+        history_full_turns: int | None = 2,
+        history_tool_result_chars: int = 800,
+    ):
+        """
+        Args:
+            history_full_turns: user turns whose tool results are kept in full;
+                older tool results are compacted. None keeps everything.
+            history_tool_result_chars: size limit for a compacted tool result.
+        """
         self.openai_client = None
         self._available_tools = []
         self._available_resources = []
@@ -108,6 +122,8 @@ class LLMClient:
         self.usage = UsageTracker(cost_model)
         self.system_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
         self._mcp_instructions = []
+        self.history_full_turns = history_full_turns
+        self.history_tool_result_chars = history_tool_result_chars
 
     def system_message(self) -> str:
         """The system prompt followed by the instructions of each registered MCP."""
@@ -292,6 +308,9 @@ class LLMClient:
             if not self._messages:
                 self._messages.append({"role": "system", "content": self.system_message()})
             self._messages.append({"role": "user", "content": user_message})
+            if self.history_full_turns is not None:
+                compact_tool_results(self._messages, self.history_full_turns,
+                                     self.history_tool_result_chars)
 
             iteration = 0
             while iteration < self._max_iteractions:
