@@ -1018,9 +1018,13 @@ class ParaViewMCP:
         proxy_name: str | None = None,
     ) -> dict:
         """
-        Update a array property using its given name and value using the currently active proxy.
+        Set an array property, such as contour values, to a complete list of values.
         If the proxy name is not provided, the active proxy will be used.
-        
+
+        Each call replaces the whole list. To set several values, pass all of them
+        in one call (for example Isosurfaces = [5, 10, 20]); separate calls with one
+        value each leave only the last value.
+
         Returns:
             dict with 'name' (proxy name), 'property', 'value', or 'error'
         """
