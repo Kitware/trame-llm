@@ -160,6 +160,17 @@ def fetch_table(proxy) -> dict:
         n = col.GetNumberOfValues()
         values = [col.GetValue(j) for j in range(n)]
         result[name] = values[0] if n == 1 else values
+
+    # Also read field data scalars (used for mixed-length tables like boundary_layer)
+    fd = table.GetFieldData()
+    for i in range(fd.GetNumberOfArrays()):
+        arr = fd.GetAbstractArray(i)
+        name = arr.GetName()
+        if name not in result:
+            n = arr.GetNumberOfValues()
+            values = [arr.GetVariantValue(j).ToDouble() for j in range(n)]
+            result[name] = values[0] if n == 1 else values
+
     return result
 
 
