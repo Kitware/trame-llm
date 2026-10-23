@@ -13,10 +13,12 @@ and enables instant execution for known commands like pause/resume.
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Any
 
 from .core import LLMConfig, ProgressType, ProviderConfig
+from .usage import UsageTracker
 
 
 @dataclass
@@ -75,11 +77,12 @@ class PlannerClient:
         max_iterations: int = 1,
         summarizer: Callable[[list[dict]], dict] | None = None,
         history_length: int = 5,
+        cost_model=None,
     ):
         self.config = LLMConfig()
         self.openai_client = None
         self.is_initialized = False
-        
+
         self._max_iterations = max_iterations
         self._summarizer = summarizer or self._default_summarizer
         self._history_length = history_length
@@ -98,11 +101,7 @@ class PlannerClient:
         # Step completion callback (for rendering after each tool)
         self._on_step_complete = None
         
-        # Token tracking
-        self._input_tokens = 0
-        self._output_tokens = 0
-        self._llm_calls = 0
-        self._tool_calls = 0
+        self.usage = UsageTracker(cost_model)
         
         # Conversation history
         self._history: list[dict] = []  # [{user, actions, created, response}]
@@ -209,7 +208,7 @@ class PlannerClient:
         self._progress(ProgressType.TOOL, f"Direct: {cmd.tool_name}")
         
         result = await self.call_mcp_tool(cmd.tool_name, cmd.args)
-        self._tool_calls += 1
+        self.usage.record_tool_call()
         
         if isinstance(result, str):
             # Error
@@ -424,6 +423,7 @@ Rules:
             include_history=not has_data_context,
         )
         
+        t0 = time.perf_counter()
         response = await self.openai_client.chat.completions.create(
             model=self.config.model,
             messages=[
@@ -431,11 +431,7 @@ Rules:
                 {"role": "user", "content": user_message},
             ],
         )
-        
-        self._llm_calls += 1
-        if response.usage:
-            self._input_tokens += response.usage.prompt_tokens
-            self._output_tokens += response.usage.completion_tokens
+        self.usage.record_response(response, time.perf_counter() - t0, label="plan")
         
         content = response.choices[0].message.content.strip()
         
@@ -481,7 +477,7 @@ Rules:
             self._progress(ProgressType.MCP, f"Executing: {step.tool_name}")
             
             result = await self.call_mcp_tool(step.tool_name, step.arguments)
-            self._tool_calls += 1
+            self.usage.record_tool_call()
             
             if isinstance(result, str):
                 # Error
@@ -592,6 +588,7 @@ Raw results:
                 context += f"\n{r.step.tool_name}: ERROR - {r.error}"
         
         # Use chat.completions - no history chaining needed for interpreter
+        t0 = time.perf_counter()
         response = await self.openai_client.chat.completions.create(
             model=self.config.model,
             messages=[
@@ -599,12 +596,7 @@ Raw results:
                 {"role": "user", "content": context}
             ],
         )
-        
-        self._llm_calls += 1
-        if response.usage:
-            self._input_tokens += response.usage.prompt_tokens
-            self._output_tokens += response.usage.completion_tokens
-        
+        self.usage.record_response(response, time.perf_counter() - t0, label="interpret")
         interpretation = response.choices[0].message.content.strip()
         
         self._progress(ProgressType.LLM_RESPONSE, interpretation)
@@ -666,32 +658,10 @@ Raw results:
     # Cost Tracking
     # =========================================================================
     
-    # Electricity cost model for local inference.
-    # Assumes ~350W total system draw (200W GPU avg + 150W system) at $0.15/kWh.
-    # Prefill (input tokens) runs at ~400 tok/s; generation (output) at ~8 tok/s.
-    # Cost = watts / 1000 * $/kWh / 3600s * 1/tok/s
-    _ELEC_COST_INPUT_PER_TOKEN  = (350 / 1000) * 0.15 / 3600 / 400   # ~$0.036/1M
-    _ELEC_COST_OUTPUT_PER_TOKEN = (350 / 1000) * 0.15 / 3600 / 8     # ~$1.82/1M
-
     def get_cost(self) -> dict:
-        """Get token usage and estimated electricity cost for local inference."""
-        elec_cost = (
-            self._input_tokens  * self._ELEC_COST_INPUT_PER_TOKEN +
-            self._output_tokens * self._ELEC_COST_OUTPUT_PER_TOKEN
-        )
-        return {
-            "input_tokens": self._input_tokens,
-            "output_tokens": self._output_tokens,
-            "total_tokens": self._input_tokens + self._output_tokens,
-            "llm_calls": self._llm_calls,
-            "tool_calls": self._tool_calls,
-            "estimated_cost": f"${elec_cost:.6f}",
-            "cost_model": "electricity@$0.15/kWh, 350W system",
-        }
-    
+        """Session usage: calls, tokens, model time, and cost if a cost model is set."""
+        return self.usage.summary(self.config.model if self.config else None)
+
     def reset_cost(self):
-        """Reset token counters."""
-        self._input_tokens = 0
-        self._output_tokens = 0
-        self._llm_calls = 0
-        self._tool_calls = 0
+        """Reset the session usage counters."""
+        self.usage.reset()
