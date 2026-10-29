@@ -77,6 +77,7 @@ class ParaViewMCP:
             "tools": [
                 self.create,
                 self.list_properties,
+                self.list_compatible_filters,
                 self.update_integer_property,
                 self.update_float_property,
                 self.update_list_property,
@@ -123,6 +124,69 @@ class ParaViewMCP:
             result[key] = getattr(servermanager.filters, key).__doc__
 
         return result
+
+    def list_compatible_filters(self, proxy_name: str | None = None) -> dict:
+        """
+        List filters that can accept the specified proxy (or active proxy) as input.
+
+        This checks ParaView's input domain validation to determine compatibility.
+
+        Args:
+            proxy_name: Name of proxy to check. If None, uses active source.
+
+        Returns:
+            dict with 'proxy' and 'compatible_filters' (names of filters that accept this input)
+        """
+        proxy = self.get_proxy_from_name(proxy_name)
+        if proxy is None:
+            return {"error": "No proxy specified or active"}
+
+        # Map Python names to XML names (ParaView internal names differ)
+        filter_xml_map = {
+            "Slice": "Cut",
+            "Clip": "Clip",
+            "Contour": "Contour",
+            "StreamTracer": "StreamTracer",
+            "Glyph": "Glyph",
+            "Calculator": "Calculator",
+            "Gradient": "Gradient",
+            "Threshold": "Threshold",
+            "ExtractSurface": "DataSetSurfaceFilter",
+            "IntegrateVariables": "IntegrateAttributes",
+            "PlotOverLine": "ProbeLine",
+            "CellDatatoPointData": "CellDataToPointData",
+            "PointDatatoCellData": "PointDataToCellData",
+            "Transform": "Transform",
+            "Warp": "WarpByScalar",
+            "WarpByVector": "WarpVector",
+            "MergeBlocks": "MergeBlocks",
+            "ExtractBlock": "ExtractBlock",
+        }
+
+        pxm = servermanager.ProxyManager()
+        compatible = []
+
+        for py_name, xml_name in filter_xml_map.items():
+            proto = pxm.GetPrototypeProxy("filters", xml_name)
+            if not proto:
+                continue
+            inp = proto.GetProperty("Input")
+            if not inp:
+                continue
+            try:
+                inp.SetInputConnection(0, proxy.SMProxy, 0)
+                if inp.IsInDomains() == 1:
+                    compatible.append(py_name)
+            except Exception:
+                pass
+            finally:
+                # Prototypes are shared; leave them without an input.
+                inp.RemoveAllProxies()
+
+        return {
+            "proxy": self.get_proxy_name(proxy),
+            "compatible_filters": compatible,
+        }
 
     def create(self, proxy_name: str) -> str:
         """
@@ -223,8 +287,12 @@ class ParaViewMCP:
         proxy_name: str | None = None,
     ) -> str | None:
         """
-        Update a array property using its given name and value using the currently active proxy.
+        Set an array property, such as contour values, to a complete list of values.
         If the proxy name is not provided, the active proxy will be used.
+
+        Each call replaces the whole list. To set several values, pass all of them
+        in one call (for example Isosurfaces = [5, 10, 20]); separate calls with one
+        value each leave only the last value.
         """
         proxy = self.get_proxy_from_name(proxy_name)
         if proxy is None:
@@ -355,16 +423,34 @@ class ParaViewMCP:
                 DiffuseColor=rgb,
             )
             self.render()
-            return "updated the color of {proxy_name} to the color {rgb}"
+            return f"updated the color of {proxy_name} to the color {rgb}"
 
         if field_name is not None:
             field_mapping = self.available_fields()
             valid_name = self.match_name(field_name, field_mapping.keys())
             if valid_name is None:
                 return f"Could not find field {field_name} in {list(field_mapping)}"
+
+            # Hide every scalar bar first so the previous field's bar does not linger.
+            view = simple.GetActiveView()
+            if view:
+                for src in simple.GetSources().values():
+                    try:
+                        disp = simple.GetDisplayProperties(src, view)
+                        if disp and getattr(disp, "LookupTable", None):
+                            sb = simple.GetScalarBar(disp.LookupTable, view)
+                            if sb:
+                                sb.Visibility = 0
+                    except Exception:
+                        pass
+
             simple.ColorBy(rep, (field_mapping[valid_name], valid_name))
+            rep.RescaleTransferFunctionToDataRange(True, False)
+            if view:
+                rep.SetScalarBarVisibility(view, True)
+
             self.render()
-            return "updated the color of {proxy_name} to the field {field_name}"
+            return f"updated the color of {proxy_name} to the field {field_name}"
 
         return "Not possible"
 
@@ -426,27 +512,35 @@ class ParaViewMCP:
         The value set to the action parameter must only be 'hide' or 'show'.
         """
         print(f"show_or_hide '{action}' on '{proxy_name}'")
-        if proxy_name is not None:
-            self.activate_proxy(proxy_name)
-
-        if self.active_source is None:
-            return "Could not find a proxy to activate"
-
+        # Look the proxy up without activating it: activation makes the app fetch a
+        # representation, which fails for sources that cannot be shown in this view.
         proxy = self.active_source
+        if proxy_name is not None:
+            match = self.match_name(proxy_name, self.list_existing_proxies())
+            if match is None:
+                return f"Could not find {proxy_name} inside the ParaView pipeline. The available options are {self.list_existing_proxies()}"
+            proxy = simple.FindSource(match)
+
+        if proxy is None:
+            return "Could not find a proxy to show or hide"
+
         name = self.get_proxy_name(proxy)
 
         if action == "hide":
-            simple.Hide(proxy)
+            simple.Hide(proxy, self.active_view)
             self.pipeline_changed()
             self.render()
 
             return f"Hide the proxy {name}"
 
         if action == "show":
-            simple.Show(self.active_source)
+            try:
+                simple.Show(proxy, self.active_view)
+            except RuntimeError as e:
+                return f"{name} cannot be shown in this view: {e}"
             self.pipeline_changed()
             self.render()
 
             return f"Show the proxy {name}"
 
-        return "I was planning to update the visibility of a representation but I don't know what you mean by {action}"
+        return f"I was planning to update the visibility of a representation but I don't know what you mean by {action}"
