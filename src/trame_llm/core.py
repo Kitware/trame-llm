@@ -457,10 +457,8 @@ class LLMClient:
                 print(f"[LLM DEBUG] content={repr(msg.content)}")
                 print(f"[LLM DEBUG] tool_calls={msg.tool_calls}")
 
-                # Append assistant turn to history (only include non-None fields)
-                assistant_msg = {"role": "assistant"}
-                if msg.content:
-                    assistant_msg["content"] = msg.content
+                # Ollama rejects assistant messages without content, so always send it
+                assistant_msg = {"role": "assistant", "content": msg.content or ""}
                 if msg.tool_calls:
                     assistant_msg["tool_calls"] = [tc.model_dump() for tc in msg.tool_calls]
                 self._messages.append(assistant_msg)
