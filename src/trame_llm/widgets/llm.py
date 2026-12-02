@@ -4,7 +4,8 @@ from pathlib import Path
 
 from trame_common.exec import asynchronous
 
-from trame.widgets import client, html
+from trame_client.widgets.core import HTML_CTX, AbstractElement
+from trame.widgets import client, html, react
 from trame.widgets import vuetify3 as v3
 from trame_llm.core import ProgressType
 
@@ -12,12 +13,16 @@ from .. import module
 
 __all__ = [
     "Chat",
+    "ReactChat",
+    "VueChat",
 ]
 
 BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
 
 
-class Chat(v3.VCard):
+class ChatLogic:
+    """State and LLM handling shared by the Vue and React chat widgets."""
+
     _instance_count = 0
 
     @property
@@ -89,31 +94,21 @@ class Chat(v3.VCard):
     def llm_client(self, value):
         self._llm_client = value
 
-    def __init__(
-        self, enabled_message_types=None, llm_client=None, app_name="default", **kwargs
-    ):
-        Chat._instance_count += 1
+    def _setup_chat(self, enabled_message_types, llm_client, app_name):
+        ChatLogic._instance_count += 1
         self._app_name = app_name
         self._llm_client = llm_client
-        self._prefix = f"trame_llm_chat_{Chat._instance_count}"
+        self._prefix = f"trame_llm_chat_{ChatLogic._instance_count}"
         self._active_msg_types = (
             set(ProgressType)
             if enabled_message_types is None
             else set(enabled_message_types)
         )
 
-        kwargs.setdefault("variant", "outlined")
-        kwargs.setdefault("classes", "bg-white")
-        kwargs.setdefault("style", (BOTTOM_RIGHT.format(self.collapse_name),))
-        kwargs.setdefault("variant", "outlined")
-
         if self.llm_client:
             self.llm_client.set_progress_handler(self._on_progress)
 
-        super().__init__(**kwargs)
-        if self.server:
-            self.server.enable_module(module)
-
+    def _setup_state(self):
         self.state.setdefault(self.history_name, [])
         self.state.setdefault(self.is_recording_name, False)
         self.state.setdefault(self.previous_chats_name, {})
@@ -132,6 +127,123 @@ class Chat(v3.VCard):
                 asynchronous.create_task(self.llm_client.initialize())
             else:
                 self.ctrl.on_server_ready.add_task(self.llm_client.initialize)
+
+    @property
+    def enabled_message_types(self):
+        return self._active_msg_types
+
+    @enabled_message_types.setter
+    def enabled_message_types(self, value):
+        self._active_msg_types = set(value)
+
+    def save(self):
+        now = datetime.now()
+        new_name = now.strftime("%a %d %b %Y, %I:%M%p")
+        self.state[self.previous_chats_name][new_name] = self.state[self.history_name]
+        self.llm_history_file.write_text(
+            json.dumps(self.state[self.previous_chats_name])
+        )
+        self.state.dirty(self.previous_chats_name)
+
+    def load_chat_from_history(self, name):
+        self.state[self.history_name] = self.state[self.previous_chats_name][name]
+
+    def remove_chat_from_history(self, name):
+        self.state[self.previous_chats_name].pop(name)
+        self.llm_history_file.write_text(
+            json.dumps(self.state[self.previous_chats_name])
+        )
+        self.state.dirty(self.previous_chats_name)
+
+    def process_prompt(self, prompt=None):
+        if self.llm_client is None:
+            msg = "LLM client is not initialized"
+            raise ValueError(msg)
+
+        if prompt is not None:
+            self.prompt = prompt
+
+        if not self.prompt:
+            return
+
+        msg = self.prompt
+        self.prompt = ""
+        self.is_recording = False
+
+        if msg == "clear":
+            self.history = []
+            self.prompt = ""
+            return
+
+        self._on_progress(ProgressType.REQUEST, msg)
+        asynchronous.create_task(self.llm_client.process_prompt(msg))
+
+    def on_error(self, msg):
+        self.prompt = msg
+
+    def on_end(self):
+        # print("on speech end")
+        ...
+
+    def _start_args(self):
+        return (
+            self.server.trigger_name(self.process_prompt),
+            self.server.trigger_name(self.on_error),
+            self.server.trigger_name(self.on_end),
+        )
+
+    def _on_progress(self, msg_type, msg):
+        if msg_type not in self._active_msg_types:
+            return
+
+        # Strip markdown formatting for plain-text display
+        from trame_llm.core import ProgressType
+        if msg_type == ProgressType.LLM_RESPONSE:
+            import re
+            text = msg
+            # Remove headers (### Heading → Heading)
+            text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
+            # Remove bold/italic (**text** → text, *text* → text)
+            text = re.sub(r'\*{1,3}([^*]+)\*{1,3}', r'\1', text)
+            # Remove inline code (`text` → text)
+            text = re.sub(r'`([^`]+)`', r'\1', text)
+            # Remove code blocks
+            text = re.sub(r'```[^\n]*\n.*?```', '', text, flags=re.DOTALL)
+            # Clean up extra blank lines
+            text = re.sub(r'\n{3,}', '\n\n', text).strip()
+            msg = text
+
+        self.history = [
+            *self.history,
+            {
+                "text": msg,
+                **msg_type.style,
+            },
+        ]
+
+    def _on_recording_change(self, **_):
+        if self.is_recording:
+            self.server.js_call("speech_recognition", "start", *self._start_args())
+        else:
+            self.server.js_call("speech_recognition", "stop")
+
+
+class VueChat(ChatLogic, v3.VCard):
+    def __init__(
+        self, enabled_message_types=None, llm_client=None, app_name="default", **kwargs
+    ):
+        self._setup_chat(enabled_message_types, llm_client, app_name)
+
+        kwargs.setdefault("variant", "outlined")
+        kwargs.setdefault("classes", "bg-white")
+        kwargs.setdefault("style", (BOTTOM_RIGHT.format(self.collapse_name),))
+        kwargs.setdefault("variant", "outlined")
+
+        super().__init__(**kwargs)
+        if self.server:
+            self.server.enable_module(module)
+
+        self._setup_state()
 
         with self:
             client.ClientStateChange(
@@ -237,85 +349,89 @@ class Chat(v3.VCard):
                         ),
                     )
 
-    @property
-    def enabled_message_types(self):
-        return self._active_msg_types
 
-    @enabled_message_types.setter
-    def enabled_message_types(self, value):
-        self._active_msg_types = set(value)
+class ReactChat(ChatLogic, AbstractElement):
+    """Chat panel for ``client_type="react"`` servers (``trame-llm-chat`` component)."""
 
-    def save(self):
-        now = datetime.now()
-        new_name = now.strftime("%a %d %b %Y, %I:%M%p")
-        self.state[self.previous_chats_name][new_name] = self.state[self.history_name]
-        self.llm_history_file.write_text(
-            json.dumps(self.state[self.previous_chats_name])
-        )
-        self.state.dirty(self.previous_chats_name)
+    def __init__(
+        self,
+        enabled_message_types=None,
+        llm_client=None,
+        app_name="default",
+        title="Interactive chat",
+        **kwargs,
+    ):
+        self._setup_chat(enabled_message_types, llm_client, app_name)
+        super().__init__("trame-llm-chat", **kwargs)
+        if self.server:
+            self.server.enable_module(module.react)
 
-    def load_chat_from_history(self, name):
-        self.state[self.history_name] = self.state[self.previous_chats_name][name]
+        self.state.setdefault(self.collapse_name, True)
+        self.state.setdefault(self.prompt_name, "")
+        self.state.setdefault("trame_speech_allowed", False)
+        self._setup_state()
 
-    def remove_chat_from_history(self, name):
-        self.state[self.previous_chats_name].pop(name)
-        self.llm_history_file.write_text(
-            json.dumps(self.state[self.previous_chats_name])
-        )
-        self.state.dirty(self.previous_chats_name)
-
-    def process_prompt(self, prompt=None):
-        if self.llm_client is None:
-            msg = "LLM client is not initialized"
-            raise ValueError(msg)
-
-        if prompt is not None:
-            self.prompt = prompt
-
-        if not self.prompt:
-            return
-
-        msg = self.prompt
-        self.prompt = ""
-        self.is_recording = False
-
-        if msg == "clear":
-            self.history = []
-            self.prompt = ""
-            return
-
-        self._on_progress(ProgressType.REQUEST, msg)
-        asynchronous.create_task(self.llm_client.process_prompt(msg))
-
-    def on_error(self, msg):
-        self.prompt = msg
-
-    def on_end(self):
-        # print("on speech end")
-        ...
-
-    def _start_args(self):
-        return (
-            self.server.trigger_name(self.process_prompt),
-            self.server.trigger_name(self.on_error),
-            self.server.trigger_name(self.on_end),
-        )
-
-    def _on_progress(self, msg_type, msg):
-        # print("progress", msg_type, msg)
-        if msg_type not in self._active_msg_types:
-            return
-
-        self.history = [
-            *self.history,
-            {
-                "text": msg,
-                **msg_type.style,
-            },
+        self.props += [
+            "title",
+            ("chat_history", "history"),
+            ("chat_prompt", "prompt"),
+            ("chat_collapsed", "collapsed"),
+            ("chat_can_reexecute", "canReexecute"),
+            ("chat_previous_chats", "previousChats"),
+            ("chat_is_recording", "isRecording"),
+            ("chat_speech_allowed", "speechAllowed"),
+        ]
+        self.events += [
+            ("on_prompt_change", "onPromptChange"),
+            ("on_submit", "onSubmit"),
+            ("on_replay", "onReplay"),
+            ("on_collapsed_change", "onCollapsedChange"),
+            ("on_can_reexecute_change", "onCanReexecuteChange"),
+            ("on_recording_change", "onRecordingChange"),
+            ("on_save", "onSave"),
+            ("on_clear", "onClear"),
+            ("on_load_chat", "onLoadChat"),
+            ("on_remove_chat", "onRemoveChat"),
         ]
 
-    def _on_recording_change(self, **_):
-        if self.is_recording:
-            self.server.js_call("speech_recognition", "start", *self._start_args())
-        else:
-            self.server.js_call("speech_recognition", "stop")
+        self.title = title
+        self.chat_history = react.Bind(self.history_name)
+        self.chat_prompt = react.Bind(self.prompt_name)
+        self.chat_collapsed = react.Bind(self.collapse_name)
+        self.chat_can_reexecute = react.Bind(self.can_reexecute_name)
+        self.chat_previous_chats = react.Bind(self.previous_chats_name)
+        self.chat_is_recording = react.Bind(self.is_recording_name)
+        self.chat_speech_allowed = react.Bind("trame_speech_allowed")
+
+        self.on_prompt_change = react.Callback(f"{self.prompt_name} = $event")
+        self.on_submit = react.Callback(self.process_prompt, "[$event]")
+        self.on_replay = react.Callback(self.process_prompt, "[$event]")
+        self.on_collapsed_change = react.Callback(f"{self.collapse_name} = $event")
+        self.on_can_reexecute_change = react.Callback(
+            f"{self.can_reexecute_name} = $event"
+        )
+        self.on_recording_change = react.Callback(f"{self.is_recording_name} = $event")
+        self.on_save = react.Callback(self.save)
+        self.on_clear = react.Callback(f"{self.history_name} = []")
+        self.on_load_chat = react.Callback(self.load_chat_from_history, "[$event]")
+        self.on_remove_chat = react.Callback(
+            self.remove_chat_from_history, "[$event]"
+        )
+
+
+def _client_type(kwargs):
+    server = kwargs.get("trame_server")
+    if server is None and HTML_CTX.element_stack:
+        server = HTML_CTX.element_stack[-1].server
+    if server is None:
+        server = HTML_CTX._server
+    return getattr(server, "client_type", "vue3")
+
+
+class Chat:
+    """Chat panel driving an LLMClient; renders with Vuetify or React
+    depending on the server's ``client_type``."""
+
+    def __new__(cls, *args, **kwargs):
+        impl = ReactChat if _client_type(kwargs) == "react" else VueChat
+        return impl(*args, **kwargs)
