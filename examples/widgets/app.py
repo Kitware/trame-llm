@@ -3,7 +3,8 @@
     python app.py            # Vue (vuetify3)
     python app.py --react    # React
 
-The sample shows each message style. New prompts go to the provider set with
+The sample shows each message style, and the history menu lists two saved
+chats. New prompts go to the provider set with
 LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 """
 
@@ -46,6 +47,21 @@ actor.property.color = (1, 0, 0)
     (ProgressType.ERROR, "Example error message"),
 ]
 
+SAVED_CHATS = {
+    "Mon 30 Nov 2026, 10:12AM": [
+        (ProgressType.REQUEST, "What does vtkContourFilter do?"),
+        (
+            ProgressType.LLM_RESPONSE,
+            "It extracts **isosurfaces** (or isolines in 2D) from point scalars.",
+        ),
+    ],
+    "Tue 01 Dec 2026, 03:45PM": [
+        (ProgressType.REQUEST, "Make the cone smoother"),
+        (ProgressType.MCP, "Calling update_resolution(resolution=64)"),
+        (ProgressType.LLM_RESPONSE, "The cone now has 64 sides."),
+    ],
+}
+
 
 class WidgetsApp(TrameApp):
     def __init__(self, client_type):
@@ -56,9 +72,20 @@ class WidgetsApp(TrameApp):
         else:
             self._build_vue_ui()
 
+        self._add_saved_chats()
         for msg_type, text in SAMPLE:
             self.chat.add_message(msg_type, text)
         self.state[self.chat.collapse_name] = False
+
+    def _add_saved_chats(self):
+        saved = {}
+        for name, messages in SAVED_CHATS.items():
+            for msg_type, text in messages:
+                self.chat.add_message(msg_type, text)
+            saved[name] = self.chat.history
+            self.state[self.chat.history_name] = []
+        saved.update(self.state[self.chat.previous_chats_name])
+        self.state[self.chat.previous_chats_name] = saved
 
     def _chat(self):
         self.chat = llm.Chat(
