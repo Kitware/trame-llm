@@ -124,6 +124,25 @@
   overflow-wrap: anywhere;
 }
 
+.tlc-markdown {
+  white-space: normal;
+}
+
+.tlc-markdown > :first-child {
+  margin-top: 0;
+}
+
+.tlc-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.tlc-markdown pre {
+  overflow-x: auto;
+  padding: 0.5em;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
 .tlc-input {
   display: flex;
   align-items: center;

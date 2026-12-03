@@ -1,0 +1,50 @@
+.trame-llm-markdown > :first-child {
+  margin-top: 0;
+}
+
+.trame-llm-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.trame-llm-markdown p,
+.trame-llm-markdown ul,
+.trame-llm-markdown ol,
+.trame-llm-markdown pre,
+.trame-llm-markdown table {
+  margin: 0.4em 0;
+}
+
+.trame-llm-markdown ul,
+.trame-llm-markdown ol {
+  padding-left: 1.4em;
+}
+
+.trame-llm-markdown ul {
+  list-style: disc;
+}
+
+.trame-llm-markdown ol {
+  list-style: decimal;
+}
+
+.trame-llm-markdown h1,
+.trame-llm-markdown h2,
+.trame-llm-markdown h3,
+.trame-llm-markdown h4 {
+  margin: 0.5em 0 0.25em;
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.trame-llm-markdown pre {
+  overflow-x: auto;
+  padding: 0.5em;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.trame-llm-markdown th,
+.trame-llm-markdown td {
+  padding: 0.15em 0.5em;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.15);
+}

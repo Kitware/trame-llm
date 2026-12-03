@@ -97,7 +97,11 @@ function Message({ entry, canReplay, onReplay }) {
           <Svg path={ICONS[entry.icon]} size={18} />
         </span>
       ) : null}
-      <div className="tlc-message-text">{entry.text}</div>
+      {entry.html ? (
+        <div className="tlc-message-text tlc-markdown" dangerouslySetInnerHTML={{ __html: entry.html }} />
+      ) : (
+        <div className="tlc-message-text">{entry.text}</div>
+      )}
       {canReplay && entry.can_replay ? (
         <IconButton path={mdiPlay} title="Replay" onClick={() => onReplay?.(entry.text)} />
       ) : null}

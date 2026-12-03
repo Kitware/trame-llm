@@ -8,6 +8,7 @@ from trame_client.widgets.core import HTML_CTX, AbstractElement
 from trame.widgets import client, html, react
 from trame.widgets import vuetify3 as v3
 from trame_llm.core import ProgressType
+from trame_llm.render import markdown_to_html
 
 from .. import module
 
@@ -196,27 +197,11 @@ class ChatLogic:
         if msg_type not in self._active_msg_types:
             return
 
-        # Strip markdown formatting for plain-text display
-        from trame_llm.core import ProgressType
-        if msg_type == ProgressType.LLM_RESPONSE:
-            import re
-            text = msg
-            # Remove headers (### Heading → Heading)
-            text = re.sub(r'^#{1,6}\s+', '', text, flags=re.MULTILINE)
-            # Remove bold/italic (**text** → text, *text* → text)
-            text = re.sub(r'\*{1,3}([^*]+)\*{1,3}', r'\1', text)
-            # Remove inline code (`text` → text)
-            text = re.sub(r'`([^`]+)`', r'\1', text)
-            # Remove code blocks
-            text = re.sub(r'```[^\n]*\n.*?```', '', text, flags=re.DOTALL)
-            # Clean up extra blank lines
-            text = re.sub(r'\n{3,}', '\n\n', text).strip()
-            msg = text
-
         self.history = [
             *self.history,
             {
                 "text": msg,
+                **({"html": markdown_to_html(msg)} if msg_type == ProgressType.LLM_RESPONSE else {}),
                 **msg_type.style,
             },
         ]
@@ -313,9 +298,10 @@ class VueChat(ChatLogic, v3.VCard):
                     with v3.VAlert(
                         v_for=f"entry, idx in {self.history_name}",
                         key="idx",
-                        v_bind="entry",
+                        v_bind="entry.html ? { ...entry, text: undefined } : entry",
                         density="compact",
                     ):
+                        html.Div(v_if="entry.html", v_html="entry.html", classes="trame-llm-markdown")
                         with v3.Template(
                             v_slot_append=True,
                             v_if=f"{self.can_reexecute_name} && entry.can_replay",

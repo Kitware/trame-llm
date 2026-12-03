@@ -8,6 +8,8 @@ authors = [
 dependencies = [
     "trame_client>=3.10",
     "trame_vuetify",
+    "markdown",
+    "nh3",
     "fastmcp>=2.12, <=2.13.0.2",
     "openai>=1",
     "python-dotenv",
