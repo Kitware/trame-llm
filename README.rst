@@ -64,6 +64,20 @@ Example ``.env`` for Anthropic::
     LLM_PROVIDER=anthropic
     LLM_API_KEY=sk-ant-...
 
+Message colors
+----------------------------------------
+
+Each message has a tone that names its meaning: ``user``, ``assistant``,
+``info``, ``tool``, ``success``, ``warning`` or ``error``. The Vue and React
+panels both color messages from the matching CSS variable, so an app can
+restyle them in one place:
+
+.. code-block:: css
+
+    :root {
+      --trame-llm-assistant: #d1c4e9;
+    }
+
 Examples
 ----------------------------------------
 

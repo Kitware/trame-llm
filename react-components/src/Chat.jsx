@@ -36,19 +36,6 @@ const ICONS = {
   "mdi-source-branch": mdiSourceBranch,
 };
 
-// Vuetify color names used by trame_llm.core.MSG_STYLES
-const COLORS = {
-  "blue-lighten-3": "#90caf9",
-  "blue-lighten-4": "#bbdefb",
-  "blue-lighten-5": "#e3f2fd",
-  "purple-lighten-3": "#ce93d8",
-  "red-lighten-3": "#ef9a9a",
-  "yellow-lighten-3": "#fff59d",
-  "green-lighten-3": "#a5d6a7",
-  "teal-lighten-3": "#80cbc4",
-  "orange-lighten-3": "#ffcc80",
-};
-
 function Svg({ path, size = 20, color = "currentColor" }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
@@ -71,23 +58,17 @@ function IconButton({ path, title, onClick, active, color }) {
   );
 }
 
-// Apps can restyle a message kind with a CSS variable named after its color,
-// e.g. --tlc-blue-lighten-4.
-function messageColor(name) {
-  const fallback = COLORS[name] ?? name ?? "#e0e0e0";
-  return name && /^[a-z0-9-]+$/.test(name) ? `var(--tlc-${name}, ${fallback})` : fallback;
-}
-
 function Message({ entry, canReplay, onReplay }) {
-  const color = messageColor(entry.color);
-  const end = entry.border === "end";
+  const color = `var(--trame-llm-${entry.tone ?? "info"})`;
+  const border = `4px solid color-mix(in srgb, ${color}, black 25%)`;
+  const end = entry.side === "end";
   return (
     <div
       className="tlc-message"
       style={{
-        background: `color-mix(in srgb, ${color} var(--tlc-message-fill, 40%), transparent)`,
-        borderLeft: end ? undefined : `4px solid ${color}`,
-        borderRight: end ? `4px solid ${color}` : undefined,
+        background: color,
+        borderLeft: end ? undefined : border,
+        borderRight: end ? border : undefined,
         marginLeft: end ? 8 : 0,
         marginRight: end ? 0 : 8,
       }}

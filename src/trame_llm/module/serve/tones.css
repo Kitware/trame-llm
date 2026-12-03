@@ -1,0 +1,9 @@
+:root {
+  --trame-llm-user: #90caf9;
+  --trame-llm-assistant: #ce93d8;
+  --trame-llm-info: #e3f2fd;
+  --trame-llm-tool: #fff59d;
+  --trame-llm-success: #a5d6a7;
+  --trame-llm-warning: #ffcc80;
+  --trame-llm-error: #ef9a9a;
+}

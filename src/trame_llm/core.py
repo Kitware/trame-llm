@@ -20,97 +20,29 @@ from .usage import UsageTracker
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_STYLE = {
-    "icon": "mdi-dots-horizontal",
-    "color": "green-lighten-3",
-    "class": "mb-1",
-}
+DEFAULT_STYLE = {"icon": "mdi-dots-horizontal", "tone": "info", "side": "end"}
 
+# tone names the meaning of a message; each client maps it to a color through
+# the --trame-llm-<tone> CSS variables in serve/tones.css.
 MSG_STYLES = {
-    "request": {
-        "color": "blue-lighten-3",
-        "class": "mb-1 mr-2",
-        "border": "start",
-        "can_replay": True,
-    },
-    "user": {
-        "icon": "mdi-account",
-        "color": "blue-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "llm": {
-        "icon": "mdi-brain",
-        "color": "purple-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "llm-response": {
-        "icon": "mdi-brain",
-        "color": "purple-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp-selection": {
-        "icon": "mdi-source-branch",
-        "color": "blue-lighten-4",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp": {
-        "icon": "mdi-cog",
-        "color": "blue-lighten-5",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "mcp-error": {
-        "icon": "mdi-cog",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "tool": {
-        "icon": "mdi-hammer",
-        "color": "yellow-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "result": {
-        "icon": "mdi-check",
-        "color": "green-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "complete": {
-        "icon": "mdi-flag-checkered",
-        "color": "teal-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
+    "request": {"tone": "user", "side": "start", "can_replay": True},
+    "user": {"icon": "mdi-account", "tone": "user", "side": "end"},
+    "llm": {"icon": "mdi-brain", "tone": "assistant", "side": "end"},
+    "llm-response": {"icon": "mdi-brain", "tone": "assistant", "side": "end"},
+    "mcp-selection": {"icon": "mdi-source-branch", "tone": "info", "side": "end"},
+    "mcp": {"icon": "mdi-cog", "tone": "info", "side": "end"},
+    "mcp-error": {"icon": "mdi-cog", "tone": "error", "side": "end"},
+    "tool": {"icon": "mdi-hammer", "tone": "tool", "side": "end"},
+    "result": {"icon": "mdi-check", "tone": "success", "side": "end"},
+    "complete": {"icon": "mdi-flag-checkered", "tone": "success", "side": "end"},
     "incomplete": {
         "icon": "mdi-chat-processing-outline",
-        "color": "orange-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
+        "tone": "warning",
+        "side": "end",
     },
-    "error": {
-        "icon": "mdi-alert",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "refusal": {
-        "icon": "mdi-account-remove",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
-    "max-iteration": {
-        "icon": "mdi-refresh-auto",
-        "color": "red-lighten-3",
-        "class": "mb-1 ml-2",
-        "border": "end",
-    },
+    "error": {"icon": "mdi-alert", "tone": "error", "side": "end"},
+    "refusal": {"icon": "mdi-account-remove", "tone": "error", "side": "end"},
+    "max-iteration": {"icon": "mdi-refresh-auto", "tone": "warning", "side": "end"},
 }
 
 

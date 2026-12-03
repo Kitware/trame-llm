@@ -5,7 +5,7 @@ serve = {"__trame_llm": serve_path}
 
 VUE = {
     "scripts": ["__trame_llm/speech.js"],
-    "styles": ["__trame_llm/markdown.css"],
+    "styles": ["__trame_llm/tones.css", "__trame_llm/markdown.css"],
 }
 
 REACT = {
@@ -13,7 +13,10 @@ REACT = {
         "__trame_llm/speech.js",
         "__trame_llm/react/trame-llm-react.umd.js",
     ],
-    "styles": ["__trame_llm/react/trame-llm-react.css"],
+    "styles": [
+        "__trame_llm/tones.css",
+        "__trame_llm/react/trame-llm-react.css",
+    ],
     "react_use": ["TrameLlmReact"],
 }
 

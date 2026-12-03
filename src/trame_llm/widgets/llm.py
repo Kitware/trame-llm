@@ -296,7 +296,11 @@ class VueChat(ChatLogic, v3.VCard):
                     with v3.VAlert(
                         v_for=f"entry, idx in {self.history_name}",
                         key="idx",
-                        v_bind="entry.html ? { ...entry, text: undefined } : entry",
+                        icon=("entry.icon",),
+                        text=("entry.html ? undefined : entry.text",),
+                        color=("`var(--trame-llm-${entry.tone})`",),
+                        border=("entry.side",),
+                        classes=("entry.side === 'start' ? 'mb-1 mr-2' : 'mb-1 ml-2'",),
                         density="compact",
                     ):
                         html.Div(
