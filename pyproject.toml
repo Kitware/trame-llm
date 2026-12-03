@@ -41,7 +41,6 @@ examples = [
     "trame",
     "vtk",
     "trame-vtk",
-    "trame-mui",
 ]
 
 [build-system]

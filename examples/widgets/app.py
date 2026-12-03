@@ -11,9 +11,8 @@ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 import sys
 
 from trame.app import TrameApp
-from trame.ui.mui import SinglePageLayout as MuiSinglePageLayout
-from trame.ui.vuetify3 import SinglePageLayout
-from trame.widgets import html, llm
+from trame.ui.html import DivLayout
+from trame.widgets import client, html, llm
 from trame_llm.core import LLMClient, ProgressType
 
 SAMPLE = [
@@ -63,14 +62,24 @@ SAVED_CHATS = {
 }
 
 
+CSS = """
+body { margin: 0; font-family: Roboto, sans-serif; }
+.app { display: flex; flex-direction: column; height: 100vh; }
+.app-bar {
+  padding: 12px 16px;
+  font-size: 1.25rem;
+  color: white;
+  background: #1976d2;
+}
+.app-content { flex: 1; position: relative; overflow: hidden; }
+"""
+
+
 class WidgetsApp(TrameApp):
     def __init__(self, client_type):
         super().__init__(client_type=client_type)
         self.llm_client = LLMClient(system_prompt="You are a concise assistant.")
-        if client_type == "react":
-            self._build_react_ui()
-        else:
-            self._build_vue_ui()
+        self._build_ui()
 
         self._add_saved_chats()
         for msg_type, text in SAMPLE:
@@ -87,24 +96,19 @@ class WidgetsApp(TrameApp):
         saved.update(self.state[self.chat.previous_chats_name])
         self.state[self.chat.previous_chats_name] = saved
 
-    def _chat(self):
-        self.chat = llm.Chat(
-            app_name="widgets-example",
-            llm_client=self.llm_client,
-        )
-
-    def _build_vue_ui(self):
-        with SinglePageLayout(self.server, full_height=True) as self.ui:
-            self.ui.title.set_text("trame-llm widgets (Vue)")
-            with self.ui.content:
-                with html.Div(style="position: relative; height: 100%;"):
-                    self._chat()
-
-    def _build_react_ui(self):
-        with MuiSinglePageLayout(self.server) as self.ui:
-            self.ui.title.set_text("trame-llm widgets (React)")
-            with self.ui.content:
-                self._chat()
+    def _build_ui(self):
+        with DivLayout(self.server) as self.ui:
+            client.Style(CSS)
+            with html.Div(classes="app"):
+                html.Div(
+                    f"trame-llm widgets ({self.server.client_type})",
+                    classes="app-bar",
+                )
+                with html.Div(classes="app-content"):
+                    self.chat = llm.Chat(
+                        app_name="widgets-example",
+                        llm_client=self.llm_client,
+                    )
 
 
 def main():
