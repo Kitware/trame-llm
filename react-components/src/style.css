@@ -181,3 +181,97 @@
   padding: 0.15em 0.5em;
   border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
 }
+
+.tlm-root {
+  position: relative;
+  display: inline-block;
+  font-family: var(--tlc-font, Roboto, "Helvetica Neue", Arial, sans-serif);
+  font-size: var(--tlc-font-size, 0.875rem);
+}
+
+.tlm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: thin solid currentColor;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tlm-chip--error {
+  color: var(--trame-llm-error-text, #c62828);
+  background: var(--tlc-surface, white);
+}
+
+.tlm-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 1300;
+  width: 360px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--tlc-surface, white);
+  color: var(--tlc-ink, rgba(0, 0, 0, 0.87));
+  border-radius: var(--tlc-radius, 4px);
+  box-shadow:
+    0 5px 5px -3px rgba(0, 0, 0, 0.2),
+    0 8px 10px 1px rgba(0, 0, 0, 0.14);
+}
+
+.tlm-title {
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+
+.tlm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.tlm-field input,
+.tlm-field select {
+  padding: 8px;
+  border: thin solid var(--tlc-line, rgba(0, 0, 0, 0.3));
+  border-radius: var(--tlc-radius, 4px);
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--tlc-ink, rgba(0, 0, 0, 0.87));
+  background: transparent;
+}
+
+.tlm-error {
+  padding: 8px 12px;
+  border-radius: var(--tlc-radius, 4px);
+  background: var(--trame-llm-error);
+}
+
+.tlm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tlm-btn {
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--tlc-radius, 4px);
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.tlm-btn--primary {
+  color: var(--tlc-primary, #1976d2);
+}

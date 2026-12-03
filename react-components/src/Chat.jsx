@@ -36,7 +36,7 @@ const ICONS = {
   "mdi-source-branch": mdiSourceBranch,
 };
 
-function Svg({ path, size = 20, color = "currentColor" }) {
+export function Svg({ path, size = 20, color = "currentColor" }) {
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <path d={path} fill={color} />

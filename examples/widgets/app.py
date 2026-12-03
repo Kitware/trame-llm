@@ -93,7 +93,12 @@ class WidgetsApp(TrameApp):
         layout = LAYOUTS[self.server.client_type]
         with layout(self.server) as self.ui:
             self.ui.title.set_text("trame-llm widgets")
-            client.Style(".chat-area { position: relative; height: 100%; }")
+            client.Style(
+                ".chat-area { position: relative; height: 100%; }.spacer { flex: 1; }"
+            )
+            with self.ui.toolbar:
+                html.Div(classes="spacer")
+                llm.ModelPicker(llm_client=self.llm_client)
             with self.ui.content, html.Div(classes="chat-area"):
                 self.chat = llm.Chat(
                     app_name="widgets-example",
