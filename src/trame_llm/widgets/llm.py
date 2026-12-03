@@ -2,9 +2,9 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from trame_client.widgets.core import HTML_CTX, AbstractElement
 from trame_common.exec import asynchronous
 
-from trame_client.widgets.core import HTML_CTX, AbstractElement
 from trame.widgets import client, html, react
 from trame.widgets import vuetify3 as v3
 from trame_llm.core import ProgressType
@@ -201,7 +201,11 @@ class ChatLogic:
             *self.history,
             {
                 "text": msg,
-                **({"html": markdown_to_html(msg)} if msg_type == ProgressType.LLM_RESPONSE else {}),
+                **(
+                    {"html": markdown_to_html(msg)}
+                    if msg_type == ProgressType.LLM_RESPONSE
+                    else {}
+                ),
                 **msg_type.style,
             },
         ]
@@ -301,7 +305,11 @@ class VueChat(ChatLogic, v3.VCard):
                         v_bind="entry.html ? { ...entry, text: undefined } : entry",
                         density="compact",
                     ):
-                        html.Div(v_if="entry.html", v_html="entry.html", classes="trame-llm-markdown")
+                        html.Div(
+                            v_if="entry.html",
+                            v_html="entry.html",
+                            classes="trame-llm-markdown",
+                        )
                         with v3.Template(
                             v_slot_append=True,
                             v_if=f"{self.can_reexecute_name} && entry.can_replay",
@@ -400,9 +408,7 @@ class ReactChat(ChatLogic, AbstractElement):
         self.on_save = react.Callback(self.save)
         self.on_clear = react.Callback(f"{self.history_name} = []")
         self.on_load_chat = react.Callback(self.load_chat_from_history, "[$event]")
-        self.on_remove_chat = react.Callback(
-            self.remove_chat_from_history, "[$event]"
-        )
+        self.on_remove_chat = react.Callback(self.remove_chat_from_history, "[$event]")
 
 
 def _client_type(kwargs):

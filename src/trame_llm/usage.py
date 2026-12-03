@@ -25,12 +25,16 @@ class TokenPricing:
     output_per_million: float
 
     def estimate(self, usage: "UsageTracker") -> float:
-        return (usage.input_tokens * self.input_per_million
-                + usage.output_tokens * self.output_per_million) / 1e6
+        return (
+            usage.input_tokens * self.input_per_million
+            + usage.output_tokens * self.output_per_million
+        ) / 1e6
 
     def describe(self) -> str:
-        return (f"tokens at ${self.input_per_million}/M input, "
-                f"${self.output_per_million}/M output")
+        return (
+            f"tokens at ${self.input_per_million}/M input, "
+            f"${self.output_per_million}/M output"
+        )
 
 
 @dataclass(frozen=True)
@@ -44,7 +48,9 @@ class EnergyCost:
         return self.watts * usage.llm_seconds / 3.6e6 * self.usd_per_kwh
 
     def describe(self) -> str:
-        return f"electricity at {self.watts:g} W, ${self.usd_per_kwh}/kWh over model time"
+        return (
+            f"electricity at {self.watts:g} W, ${self.usd_per_kwh}/kWh over model time"
+        )
 
 
 def cost_model_from_env():
@@ -71,7 +77,9 @@ class UsageTracker:
     """Accumulates usage across calls for one client."""
 
     def __init__(self, cost_model=None):
-        self.cost_model = cost_model if cost_model is not None else cost_model_from_env()
+        self.cost_model = (
+            cost_model if cost_model is not None else cost_model_from_env()
+        )
         self.reset()
 
     def reset(self):
@@ -99,9 +107,17 @@ class UsageTracker:
         self.cached_input_tokens += getattr(details, "cached_tokens", 0) or 0
         rate = out_tok / elapsed if elapsed > 0 else 0.0
         cost = f" (${self.cost_model.estimate(self):.4f})" if self.cost_model else ""
-        log.info("%s+%d in, +%d out | %.1fs | %.1f tok/s | total %s/%s%s",
-                 prefix, in_tok, out_tok, elapsed, rate,
-                 f"{self.input_tokens:,}", f"{self.output_tokens:,}", cost)
+        log.info(
+            "%s+%d in, +%d out | %.1fs | %.1f tok/s | total %s/%s%s",
+            prefix,
+            in_tok,
+            out_tok,
+            elapsed,
+            rate,
+            f"{self.input_tokens:,}",
+            f"{self.output_tokens:,}",
+            cost,
+        )
 
     def record_tool_call(self) -> None:
         self.tool_calls += 1

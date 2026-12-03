@@ -9,7 +9,10 @@ from enum import Enum
 from dotenv import load_dotenv
 from fastmcp import Client, FastMCP
 from openai import AsyncOpenAI
-from openai.types.chat.chat_completion_message_tool_call import ChatCompletionMessageToolCall, Function
+from openai.types.chat.chat_completion_message_tool_call import (
+    ChatCompletionMessageToolCall,
+    Function,
+)
 
 from .history import compact_tool_results
 from .text_tool_calls import tool_calls_from_text
@@ -24,20 +27,90 @@ DEFAULT_STYLE = {
 }
 
 MSG_STYLES = {
-    "request": {"color": "blue-lighten-3", "class": "mb-1 mr-2", "border": "start", "can_replay": True},
-    "user": {"icon": "mdi-account", "color": "blue-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "llm": {"icon": "mdi-brain", "color": "purple-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "llm-response": {"icon": "mdi-brain", "color": "purple-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "mcp-selection": {"icon": "mdi-source-branch", "color": "blue-lighten-4", "class": "mb-1 ml-2", "border": "end"},
-    "mcp": {"icon": "mdi-cog", "color": "blue-lighten-5", "class": "mb-1 ml-2", "border": "end"},
-    "mcp-error": {"icon": "mdi-cog", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "tool": {"icon": "mdi-hammer", "color": "yellow-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "result": {"icon": "mdi-check", "color": "green-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "complete": {"icon": "mdi-flag-checkered", "color": "teal-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "incomplete": {"icon": "mdi-chat-processing-outline", "color": "orange-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "error": {"icon": "mdi-alert", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "refusal": {"icon": "mdi-account-remove", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
-    "max-iteration": {"icon": "mdi-refresh-auto", "color": "red-lighten-3", "class": "mb-1 ml-2", "border": "end"},
+    "request": {
+        "color": "blue-lighten-3",
+        "class": "mb-1 mr-2",
+        "border": "start",
+        "can_replay": True,
+    },
+    "user": {
+        "icon": "mdi-account",
+        "color": "blue-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "llm": {
+        "icon": "mdi-brain",
+        "color": "purple-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "llm-response": {
+        "icon": "mdi-brain",
+        "color": "purple-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "mcp-selection": {
+        "icon": "mdi-source-branch",
+        "color": "blue-lighten-4",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "mcp": {
+        "icon": "mdi-cog",
+        "color": "blue-lighten-5",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "mcp-error": {
+        "icon": "mdi-cog",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "tool": {
+        "icon": "mdi-hammer",
+        "color": "yellow-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "result": {
+        "icon": "mdi-check",
+        "color": "green-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "complete": {
+        "icon": "mdi-flag-checkered",
+        "color": "teal-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "incomplete": {
+        "icon": "mdi-chat-processing-outline",
+        "color": "orange-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "error": {
+        "icon": "mdi-alert",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "refusal": {
+        "icon": "mdi-account-remove",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
+    "max-iteration": {
+        "icon": "mdi-refresh-auto",
+        "color": "red-lighten-3",
+        "class": "mb-1 ml-2",
+        "border": "end",
+    },
 }
 
 
@@ -114,7 +187,9 @@ class LLMConfig:
 class LLMClient:
     """LLM client using chat.completions — compatible with Ollama, LM Studio, and OpenAI."""
 
-    DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant with several tools to help perform the query."
+    DEFAULT_SYSTEM_PROMPT = (
+        "You are a helpful assistant with several tools to help perform the query."
+    )
 
     def __init__(
         self,
@@ -140,7 +215,7 @@ class LLMClient:
         self._progress_handler = None
         self.is_initialized = False
         self._max_iteractions = max_iteractions
-        self._messages = []   # conversation history for chat.completions
+        self._messages = []  # conversation history for chat.completions
         self.usage = UsageTracker(cost_model)
         self.system_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
         self._mcp_instructions = []
@@ -205,9 +280,9 @@ class LLMClient:
                     result = await client.read_resource(uri)
                     if result and len(result) > 0:
                         content = result[0]
-                        if hasattr(content, 'text'):
+                        if hasattr(content, "text"):
                             return content.text
-                        elif hasattr(content, 'blob'):
+                        if hasattr(content, "blob"):
                             return f"[Binary content: {len(content.blob)} bytes]"
                     return str(result)
             return f"No MCP found for resource {uri}"
@@ -221,15 +296,22 @@ class LLMClient:
         self.config.load()
         provider = self.config.active_provider
 
-        logger.info("Provider %s, model %s, base URL %s", self.config.provider, self.config.model,
-                    provider.base_url if provider else None)
+        logger.info(
+            "Provider %s, model %s, base URL %s",
+            self.config.provider,
+            self.config.model,
+            provider.base_url if provider else None,
+        )
 
         if provider is None:
-            raise ValueError(f"Unsupported LLM provider: {self.config.provider}")
+            msg = f"Unsupported LLM provider: {self.config.provider}"
+            raise ValueError(msg)
         if not provider.api_key:
-            raise ValueError(f"{provider.name} API key is not set")
+            msg = f"{provider.name} API key is not set"
+            raise ValueError(msg)
         if not provider.base_url:
-            raise ValueError(f"{provider.name} base URL is not set")
+            msg = f"{provider.name} base URL is not set"
+            raise ValueError(msg)
 
         self.openai_client = AsyncOpenAI(
             api_key=provider.api_key,
@@ -255,7 +337,11 @@ class LLMClient:
             logger.exception("MCP tool discovery failed")
             available_tools = []
 
-        logger.info("%d tools and %d resources discovered", len(available_tools), len(available_resources))
+        logger.info(
+            "%d tools and %d resources discovered",
+            len(available_tools),
+            len(available_resources),
+        )
 
         # chat.completions tool format: nested under "function" key
         self._available_tools = [
@@ -312,11 +398,16 @@ class LLMClient:
             return
         if msg.tool_calls:
             for tc in msg.tool_calls:
-                self._progress(ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}")
+                self._progress(
+                    ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}"
+                )
         elif msg.content:
             self._progress(ProgressType.LLM_RESPONSE, msg.content)
         else:
-            logger.info("Reply with no content or tool calls (finish_reason=%s)", choice.finish_reason)
+            logger.info(
+                "Reply with no content or tool calls (finish_reason=%s)",
+                choice.finish_reason,
+            )
 
     async def _create_with_retry(self, attempts: int = 3):
         """One chat completion. Ollama answers a malformed tool call with a 500 "error parsing
@@ -336,10 +427,14 @@ class LLMClient:
                 if "error parsing tool call" not in str(e):
                     raise
                 self._progress(ProgressType.LLM, "Retrying after a malformed tool call")
-        note = {"role": "system", "content": "Your last tool call could not be parsed. Answer the user "
-                                             "now in plain text from the tool results so far."}
+        note = {
+            "role": "system",
+            "content": "Your last tool call could not be parsed. Answer the user "
+            "now in plain text from the tool results so far.",
+        }
         return await self.openai_client.chat.completions.create(
-            model=self.config.model, messages=[*self._messages, note], temperature=0.0)
+            model=self.config.model, messages=[*self._messages, note], temperature=0.0
+        )
 
     async def process_prompt(self, user_message):
         """Process a prompt using chat.completions — works with Ollama, LM Studio, OpenAI."""
@@ -347,17 +442,23 @@ class LLMClient:
             self._progress(ProgressType.USER, "User prompt received")
 
             if self.openai_client is None:
-                raise ValueError("LLM client not initialized")
+                msg = "LLM client not initialized"
+                raise ValueError(msg)
 
             self._progress(ProgressType.LLM, "LLM processing prompt")
 
             # Build or extend message history for conversation continuity
             if not self._messages:
-                self._messages.append({"role": "system", "content": self.system_message()})
+                self._messages.append(
+                    {"role": "system", "content": self.system_message()}
+                )
             self._messages.append({"role": "user", "content": user_message})
             if self.history_full_turns is not None:
-                compact_tool_results(self._messages, self.history_full_turns,
-                                     self.history_tool_result_chars)
+                compact_tool_results(
+                    self._messages,
+                    self.history_full_turns,
+                    self.history_tool_result_chars,
+                )
 
             iteration = 0
             while iteration < self._max_iteractions:
@@ -378,18 +479,25 @@ class LLMClient:
                             ChatCompletionMessageToolCall(
                                 id=f"call_{uuid.uuid4().hex[:8]}",
                                 type="function",
-                                function=Function(name=name, arguments=json.dumps(args)),
+                                function=Function(
+                                    name=name, arguments=json.dumps(args)
+                                ),
                             )
                             for name, args in calls
                         ]
                         msg.content = None
-                        logger.info("Read %d tool call(s) from the reply text: %s", len(calls),
-                                    [name for name, _ in calls])
+                        logger.info(
+                            "Read %d tool call(s) from the reply text: %s",
+                            len(calls),
+                            [name for name, _ in calls],
+                        )
 
                 # Ollama rejects assistant messages without content, so always send it
                 assistant_msg = {"role": "assistant", "content": msg.content or ""}
                 if msg.tool_calls:
-                    assistant_msg["tool_calls"] = [tc.model_dump() for tc in msg.tool_calls]
+                    assistant_msg["tool_calls"] = [
+                        tc.model_dump() for tc in msg.tool_calls
+                    ]
                 self._messages.append(assistant_msg)
 
                 # No tool calls → done
@@ -415,11 +523,13 @@ class LLMClient:
                             for m in mcp_result.content:
                                 self._progress(ProgressType.MCP, m.text)
 
-                    self._messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": content,
-                    })
+                    self._messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "content": content,
+                        }
+                    )
 
             self._progress(
                 ProgressType.MAX_ITERATION,

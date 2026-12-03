@@ -7,7 +7,6 @@ LLM_API_KEY, LLM_BASEURL), then run: python react_chat.py
 from trame.app import TrameApp
 from trame.ui.html import DivLayout
 from trame.widgets import client, html, llm
-
 from trame_llm.core import LLMClient
 
 

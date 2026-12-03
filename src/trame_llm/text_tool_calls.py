@@ -60,7 +60,10 @@ def tool_calls_from_text(content, tools):
     if not content or not tools:
         return []
     parameters = {
-        t["function"]["name"]: (t["function"].get("parameters") or {}).get("properties", {}) for t in tools
+        t["function"]["name"]: (t["function"].get("parameters") or {}).get(
+            "properties", {}
+        )
+        for t in tools
     }
     known = set(parameters)
     text = _TEMPLATE_TOKENS.sub("", content).strip()
@@ -82,7 +85,9 @@ def tool_calls_from_text(content, tools):
             found.append((m.group(1), _loads(m.group(2), {})))
 
     if not found:
-        found = [(line.strip(), {}) for line in text.splitlines() if line.strip() in known]
+        found = [
+            (line.strip(), {}) for line in text.splitlines() if line.strip() in known
+        ]
 
     calls, seen = [], set()
     for name, args in found:

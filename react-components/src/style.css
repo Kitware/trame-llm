@@ -21,7 +21,9 @@
   width: auto;
   height: auto;
   border-radius: 50%;
-  box-shadow: 0 3px 5px -1px rgba(0, 0, 0, 0.2), 0 5px 8px rgba(0, 0, 0, 0.14);
+  box-shadow:
+    0 3px 5px -1px rgba(0, 0, 0, 0.2),
+    0 5px 8px rgba(0, 0, 0, 0.14);
 }
 
 .tlc-header {
@@ -74,7 +76,9 @@
   overflow: auto;
   background: var(--tlc-surface, white);
   border-radius: var(--tlc-radius, 4px);
-  box-shadow: 0 5px 5px -3px rgba(0, 0, 0, 0.2), 0 8px 10px 1px rgba(0, 0, 0, 0.14);
+  box-shadow:
+    0 5px 5px -3px rgba(0, 0, 0, 0.2),
+    0 8px 10px 1px rgba(0, 0, 0, 0.14);
   padding: 4px 0;
 }
 

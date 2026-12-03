@@ -5,10 +5,15 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "slice",
-            "parameters": {"properties": {"x": {"type": "number"}, "normal": {"type": "array"}}},
+            "parameters": {
+                "properties": {"x": {"type": "number"}, "normal": {"type": "array"}}
+            },
         },
     },
-    {"type": "function", "function": {"name": "reset_view", "parameters": {"properties": {}}}},
+    {
+        "type": "function",
+        "function": {"name": "reset_view", "parameters": {"properties": {}}},
+    },
 ]
 
 
@@ -44,7 +49,12 @@ def test_list_for_scalar_parameter_becomes_one_call_per_value():
 
 
 def test_ordinary_answers_are_not_calls():
-    assert tool_calls_from_text('The result is {"name": "unknown", "arguments": {}}', TOOLS) == []
+    assert (
+        tool_calls_from_text(
+            'The result is {"name": "unknown", "arguments": {}}', TOOLS
+        )
+        == []
+    )
     assert tool_calls_from_text("I sliced the data at x = 0.5.", TOOLS) == []
     assert tool_calls_from_text("", TOOLS) == []
 

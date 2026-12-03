@@ -14,16 +14,20 @@ _MAX_LIST = 10
 
 def _small(value, depth: int = 0):
     """Return value if it is small, a reduced version if it can be, or None."""
-    if value is None or isinstance(value, (bool, int, float)):
+    if value is None or isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):
         return value if len(value) <= _MAX_STRING else value[:_MAX_STRING] + "..."
     if isinstance(value, list):
-        if len(value) <= _MAX_LIST and all(v is None or isinstance(v, (bool, int, float, str)) for v in value):
+        if len(value) <= _MAX_LIST and all(
+            v is None or isinstance(v, bool | int | float | str) for v in value
+        ):
             return [_small(v, depth + 1) for v in value]
         return None
     if isinstance(value, dict) and depth == 0:
-        kept = {k: s for k, v in value.items() if (s := _small(v, depth + 1)) is not None}
+        kept = {
+            k: s for k, v in value.items() if (s := _small(v, depth + 1)) is not None
+        }
         return kept or None
     return None
 
