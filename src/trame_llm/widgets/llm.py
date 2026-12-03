@@ -54,11 +54,6 @@ class ChatLogic:
     def is_recording(self):
         return self.state[self.is_recording_name]
 
-    @is_recording.setter
-    def is_recording(self, value):
-        with self.state:
-            self.state[self.is_recording_name] = value
-
     @property
     def bottom_id(self):
         return f"{self._prefix}_bottom"
@@ -67,19 +62,13 @@ class ChatLogic:
     def prompt(self):
         return self.state[self.prompt_name]
 
-    @prompt.setter
-    def prompt(self, value):
-        with self.state:
-            self.state[self.prompt_name] = value
-
     @property
     def history(self):
         return self.state[self.history_name]
 
-    @history.setter
-    def history(self, value):
+    def _set(self, key, value):
         with self.state:
-            self.state[self.history_name] = value
+            self.state[key] = value
 
     @property
     def llm_client(self):
@@ -162,25 +151,25 @@ class ChatLogic:
             raise ValueError(msg)
 
         if prompt is not None:
-            self.prompt = prompt
+            self._set(self.prompt_name, prompt)
 
         if not self.prompt:
             return
 
         msg = self.prompt
-        self.prompt = ""
-        self.is_recording = False
+        self._set(self.prompt_name, "")
+        self._set(self.is_recording_name, False)
 
         if msg == "clear":
-            self.history = []
-            self.prompt = ""
+            self._set(self.history_name, [])
+            self._set(self.prompt_name, "")
             return
 
         self._on_progress(ProgressType.REQUEST, msg)
         asynchronous.create_task(self.llm_client.process_prompt(msg))
 
     def on_error(self, msg):
-        self.prompt = msg
+        self._set(self.prompt_name, msg)
 
     def on_end(self):
         # print("on speech end")
@@ -197,18 +186,21 @@ class ChatLogic:
         if msg_type not in self._active_msg_types:
             return
 
-        self.history = [
-            *self.history,
-            {
-                "text": msg,
-                **(
-                    {"html": markdown_to_html(msg)}
-                    if msg_type == ProgressType.LLM_RESPONSE
-                    else {}
-                ),
-                **msg_type.style,
-            },
-        ]
+        self._set(
+            self.history_name,
+            [
+                *self.history,
+                {
+                    "text": msg,
+                    **(
+                        {"html": markdown_to_html(msg)}
+                        if msg_type == ProgressType.LLM_RESPONSE
+                        else {}
+                    ),
+                    **msg_type.style,
+                },
+            ],
+        )
 
     def _on_recording_change(self, **_):
         if self.is_recording:
@@ -358,7 +350,7 @@ class ReactChat(ChatLogic, AbstractElement):
         self._setup_chat(enabled_message_types, llm_client, app_name)
         super().__init__("trame-llm-chat", **kwargs)
         if self.server:
-            self.server.enable_module(module.react)
+            self.server.enable_module(module)
 
         self.state.setdefault(self.collapse_name, True)
         self.state.setdefault(self.prompt_name, "")
@@ -367,13 +359,13 @@ class ReactChat(ChatLogic, AbstractElement):
 
         self.props += [
             "title",
-            ("chat_history", "history"),
-            ("chat_prompt", "prompt"),
-            ("chat_collapsed", "collapsed"),
-            ("chat_can_reexecute", "canReexecute"),
-            ("chat_previous_chats", "previousChats"),
-            ("chat_is_recording", "isRecording"),
-            ("chat_speech_allowed", "speechAllowed"),
+            "history",
+            "prompt",
+            "collapsed",
+            ("can_reexecute", "canReexecute"),
+            ("previous_chats", "previousChats"),
+            ("is_recording", "isRecording"),
+            ("speech_allowed", "speechAllowed"),
         ]
         self.events += [
             ("on_prompt_change", "onPromptChange"),
@@ -389,13 +381,13 @@ class ReactChat(ChatLogic, AbstractElement):
         ]
 
         self.title = title
-        self.chat_history = react.Bind(self.history_name)
-        self.chat_prompt = react.Bind(self.prompt_name)
-        self.chat_collapsed = react.Bind(self.collapse_name)
-        self.chat_can_reexecute = react.Bind(self.can_reexecute_name)
-        self.chat_previous_chats = react.Bind(self.previous_chats_name)
-        self.chat_is_recording = react.Bind(self.is_recording_name)
-        self.chat_speech_allowed = react.Bind("trame_speech_allowed")
+        self.history = react.Bind(self.history_name)
+        self.prompt = react.Bind(self.prompt_name)
+        self.collapsed = react.Bind(self.collapse_name)
+        self.can_reexecute = react.Bind(self.can_reexecute_name)
+        self.previous_chats = react.Bind(self.previous_chats_name)
+        self.is_recording = react.Bind(self.is_recording_name)
+        self.speech_allowed = react.Bind("trame_speech_allowed")
 
         self.on_prompt_change = react.Callback(f"{self.prompt_name} = $event")
         self.on_submit = react.Callback(self.process_prompt, "[$event]")
