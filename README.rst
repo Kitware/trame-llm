@@ -64,6 +64,23 @@ Example ``.env`` for Anthropic::
     LLM_PROVIDER=anthropic
     LLM_API_KEY=sk-ant-...
 
+Examples
+----------------------------------------
+
+``examples/widgets/app.py`` shows the chat panel with a sample conversation
+that covers each message style. Run it with the Vue or the React client:
+
+.. code-block:: console
+
+    python examples/widgets/app.py
+    python examples/widgets/app.py --react
+
+From a source checkout, build the React components first with
+``npm ci && npm run build`` in ``react-components``.
+
+``examples/cone/app.py`` drives a VTK cone through an MCP server.
+The ParaView MCP server lives in paraview-trame-components (``ptc.mcp``).
+
 Development setup
 ----------------------------------------
 

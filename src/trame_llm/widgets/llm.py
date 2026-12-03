@@ -4,6 +4,7 @@ from pathlib import Path
 
 from trame_client.widgets.core import HTML_CTX, AbstractElement
 from trame_common.exec import asynchronous
+from trame_vuetify.module import v3_lab
 
 from trame.widgets import client, html, react
 from trame.widgets import vuetify3 as v3
@@ -96,7 +97,7 @@ class ChatLogic:
         )
 
         if self.llm_client:
-            self.llm_client.set_progress_handler(self._on_progress)
+            self.llm_client.set_progress_handler(self.add_message)
 
     def _setup_state(self):
         self.state.setdefault(self.history_name, [])
@@ -165,7 +166,7 @@ class ChatLogic:
             self._set(self.prompt_name, "")
             return
 
-        self._on_progress(ProgressType.REQUEST, msg)
+        self.add_message(ProgressType.REQUEST, msg)
         asynchronous.create_task(self.llm_client.process_prompt(msg))
 
     def on_error(self, msg):
@@ -182,7 +183,7 @@ class ChatLogic:
             self.server.trigger_name(self.on_end),
         )
 
-    def _on_progress(self, msg_type, msg):
+    def add_message(self, msg_type, msg):
         if msg_type not in self._active_msg_types:
             return
 
@@ -222,6 +223,7 @@ class VueChat(ChatLogic, v3.VCard):
 
         super().__init__(**kwargs)
         if self.server:
+            self.server.enable_module(v3_lab)
             self.server.enable_module(module)
 
         self._setup_state()

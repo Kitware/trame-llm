@@ -175,3 +175,9 @@
   background: transparent;
   color: inherit;
 }
+
+.tlc-markdown th,
+.tlc-markdown td {
+  padding: 0.15em 0.5em;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
