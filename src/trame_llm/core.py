@@ -70,50 +70,91 @@ class ProgressType(Enum):
 @dataclass
 class ProviderConfig:
     name: str
-    api_key: str | None
     base_url: str | None
-    default_model: str = "gpt-4"
+    default_model: str
+    key_env: str | None = None
+    local: bool = False
+    model: str | None = None
+    api_key: str | None = field(default=None, repr=False)
+
+    def info(self, provider_id: str) -> dict:
+        """What a UI may show: everything but the key."""
+        return {
+            "id": provider_id,
+            "name": self.name,
+            "base_url": self.base_url,
+            "default_model": self.default_model,
+            "model": self.model,
+            "local": self.local,
+            "has_key": bool(self.api_key),
+        }
+
+
+def default_providers() -> dict[str, ProviderConfig]:
+    return {
+        "openai": ProviderConfig(
+            name="OpenAI",
+            base_url="https://api.openai.com/v1",
+            default_model="gpt-4o",
+            key_env="OPENAI_API_KEY",
+        ),
+        "anthropic": ProviderConfig(
+            name="Anthropic",
+            base_url="https://api.anthropic.com/v1/",
+            default_model="claude-opus-4-5",
+            key_env="ANTHROPIC_API_KEY",
+        ),
+        "gemini": ProviderConfig(
+            name="Gemini",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+            default_model="gemini-2.0-flash",
+            key_env="GEMINI_API_KEY",
+        ),
+        "nim": ProviderConfig(
+            name="NVIDIA NIM",
+            base_url="https://integrate.api.nvidia.com/v1",
+            default_model="meta/llama-3.3-70b-instruct",
+            key_env="NVIDIA_API_KEY",
+        ),
+        "llama": ProviderConfig(
+            name="Local (Ollama, LM Studio)",
+            base_url="http://localhost:11434/v1",
+            default_model="llama3",
+            local=True,
+        ),
+    }
 
 
 @dataclass
 class LLMConfig:
     provider: str | None = None
     model: str | None = None
-    providers: dict[str, ProviderConfig] = field(default_factory=dict)
+    providers: dict[str, ProviderConfig] = field(default_factory=default_providers)
 
     def load(self):
+        """Starting choice from the environment: LLM_PROVIDER, LLM_MODEL,
+        LLM_API_KEY and LLM_BASEURL apply to the chosen provider, and each
+        provider also reads its own key variable (OPENAI_API_KEY, ...)."""
         load_dotenv()
-        self.provider = os.getenv("LLM_PROVIDER", "openai")
-        api_key = os.getenv("LLM_API_KEY", "")
-        self.providers["openai"] = ProviderConfig(
-            name="OpenAI",
-            api_key=api_key,
-            base_url=os.getenv("LLM_BASEURL", "https://api.openai.com/v1"),
-            default_model="gpt-4o",
-        )
-        self.providers["llama"] = ProviderConfig(
-            name="Llama",
-            api_key=api_key,
-            base_url=os.getenv("LLM_BASEURL", "http://localhost:8000/v1"),
-            default_model="llama3",
-        )
-        self.providers["anthropic"] = ProviderConfig(
-            name="Anthropic",
-            api_key=api_key,
-            base_url="https://api.anthropic.com/v1/",
-            default_model="claude-opus-4-5",
-        )
-        self.providers["gemini"] = ProviderConfig(
-            name="Gemini",
-            api_key=api_key,
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
-            default_model="gemini-2.0-flash",
-        )
-        self.model = os.getenv("LLM_MODEL") or self.active_provider.default_model
+        for provider in self.providers.values():
+            if provider.key_env:
+                provider.api_key = os.getenv(provider.key_env) or provider.api_key
+        self.provider = os.getenv("LLM_PROVIDER", self.provider or "openai")
+        if (active := self.active_provider) is not None:
+            active.api_key = os.getenv("LLM_API_KEY") or active.api_key
+            active.base_url = os.getenv("LLM_BASEURL") or active.base_url
+            self.model = os.getenv("LLM_MODEL") or active.default_model
 
     @property
     def active_provider(self):
         return self.providers.get(self.provider)
+
+    def info(self) -> dict:
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "providers": [p.info(k) for k, p in self.providers.items()],
+        }
 
 
 class LLMClient:
@@ -138,6 +179,7 @@ class LLMClient:
             history_tool_result_chars: size limit for a compacted tool result.
         """
         self.openai_client = None
+        self.connection_error = None
         self._available_tools = []
         self._available_resources = []
         self._mcps = []
@@ -226,30 +268,76 @@ class LLMClient:
             return
         self.is_initialized = True
         self.config.load()
+        self._connect()
+        await self._discover_mcp_tools()
+
+    def _connect(self):
+        """Create the API client for the current provider. A provider that is
+        missing its key or URL leaves the client unset, with the reason in
+        connection_error, so the app can still start and offer a model picker."""
+        self.openai_client = None
+        self.connection_error = None
         provider = self.config.active_provider
+        if provider is None:
+            self.connection_error = f"Unknown provider: {self.config.provider}"
+        elif not provider.base_url:
+            self.connection_error = f"{provider.name}: no base URL"
+        elif not provider.api_key and not provider.local:
+            self.connection_error = f"{provider.name}: no API key"
+        else:
+            self.openai_client = AsyncOpenAI(
+                api_key=provider.api_key or "none", base_url=provider.base_url
+            )
 
         logger.info(
-            "Provider %s, model %s, base URL %s",
+            "Provider %s, model %s, base URL %s%s",
             self.config.provider,
             self.config.model,
             provider.base_url if provider else None,
+            f" ({self.connection_error})" if self.connection_error else "",
         )
 
-        if provider is None:
-            msg = f"Unsupported LLM provider: {self.config.provider}"
-            raise ValueError(msg)
-        if not provider.api_key:
-            msg = f"{provider.name} API key is not set"
-            raise ValueError(msg)
-        if not provider.base_url:
-            msg = f"{provider.name} base URL is not set"
-            raise ValueError(msg)
+    def select(self, provider=None, model=None, api_key=None, base_url=None):
+        """Switch provider, model, key or base URL while the app runs.
+        The conversation history is kept."""
+        if provider is not None:
+            if provider not in self.config.providers:
+                msg = f"Unknown provider: {provider}"
+                raise ValueError(msg)
+            if provider != self.config.provider:
+                self.config.active_provider.model = self.config.model
+                self.config.provider = provider
+                target = self.config.active_provider
+                model = model or target.model or target.default_model
+        target = self.config.active_provider
+        if api_key:
+            target.api_key = api_key
+        if base_url:
+            target.base_url = base_url
+        if model:
+            self.config.model = model
+            target.model = model
+        self._connect()
 
-        self.openai_client = AsyncOpenAI(
-            api_key=provider.api_key,
-            base_url=provider.base_url,
-        )
-        await self._discover_mcp_tools()
+    async def list_models(self, provider=None) -> list[str]:
+        """Models the provider reports, or its default model if it can't be asked."""
+        config = self.config.providers[provider or self.config.provider]
+        models = []
+        if config.base_url and (config.api_key or config.local):
+            try:
+                client = AsyncOpenAI(
+                    api_key=config.api_key or "none",
+                    base_url=config.base_url,
+                    timeout=10,
+                )
+                models = sorted(
+                    m.id
+                    for m in (await client.models.list()).data
+                    if "embed" not in m.id
+                )
+            except Exception as e:
+                logger.info("Could not list %s models: %s", config.name, e)
+        return models or [config.default_model]
 
     async def _discover_mcp_tools(self):
         available_tools = []
@@ -374,7 +462,7 @@ class LLMClient:
             self._progress(ProgressType.USER, "User prompt received")
 
             if self.openai_client is None:
-                msg = "LLM client not initialized"
+                msg = self.connection_error or "No model is connected"
                 raise ValueError(msg)
 
             self._progress(ProgressType.LLM, "LLM processing prompt")

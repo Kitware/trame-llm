@@ -21,48 +21,57 @@ Install the application/library
 Configuration
 ----------------------------------------
 
-trame-llm is provider-agnostic and works with any OpenAI-compatible API.
-Set the following environment variables (e.g. in a ``.env`` file):
+trame-llm works with any OpenAI-compatible API. Environment variables (or a
+``.env`` file) choose the provider and model the app starts with:
 
 .. list-table::
    :header-rows: 1
 
    * - Variable
-     - Required
      - Description
    * - ``LLM_PROVIDER``
-     - No (default: ``openai``)
-     - One of ``openai``, ``anthropic``, ``gemini``, ``llama``
-   * - ``LLM_API_KEY``
-     - Yes
-     - API key for the chosen provider
+     - ``openai`` (default), ``anthropic``, ``gemini``, ``nim`` or ``llama``
    * - ``LLM_MODEL``
-     - No
-     - Model name override. Each provider has a built-in default (see below)
+     - Model name; each provider has a default (see below)
+   * - ``LLM_API_KEY``
+     - API key for the chosen provider
    * - ``LLM_BASEURL``
-     - No
-     - API endpoint override. Useful when pointing at a local Llama server
+     - API endpoint for the chosen provider, for example a local server
 
-Provider defaults when ``LLM_MODEL`` is not set:
+Each provider also reads its own key variable, so several can be ready at once:
 
 .. list-table::
    :header-rows: 1
 
    * - Provider
+     - Key variable
      - Default model
    * - ``openai``
+     - ``OPENAI_API_KEY``
      - ``gpt-4o``
    * - ``anthropic``
+     - ``ANTHROPIC_API_KEY``
      - ``claude-opus-4-5``
    * - ``gemini``
+     - ``GEMINI_API_KEY``
      - ``gemini-2.0-flash``
-   * - ``llama``
+   * - ``nim``
+     - ``NVIDIA_API_KEY``
+     - ``meta/llama-3.3-70b-instruct``
+   * - ``llama`` (Ollama, LM Studio)
+     - none needed
      - ``llama3``
 
-Example ``.env`` for Anthropic::
+Example ``.env`` for Ollama::
 
-    LLM_PROVIDER=anthropic
-    LLM_API_KEY=sk-ant-...
+    LLM_PROVIDER=llama
+    LLM_MODEL=qwen3-coder-next:q4_K_M
+    LLM_BASEURL=http://localhost:11434/v1
+
+While the app runs, ``LLMClient.select(provider=..., model=..., api_key=...,
+base_url=...)`` switches provider or model and keeps the conversation, and
+``llm.ModelPicker(llm_client=...)`` gives users a form for it. The picker never
+sends API keys to the browser; it only shows whether a key is set.
 
 Message colors
 ----------------------------------------
@@ -82,7 +91,8 @@ Examples
 ----------------------------------------
 
 ``examples/widgets/app.py`` shows the chat panel with a sample conversation
-that covers each message style. Run it with the Vue or the React client:
+that covers each message style, and the model picker in the app bar. Run it
+with the Vue or the React client:
 
 .. code-block:: console
 
