@@ -237,6 +237,7 @@ class VueChat(ChatLogic, v3.VCard):
             v3.VIconBtn(
                 v_if=(self.collapse_name, True),
                 icon="mdi-chat-processing-outline",
+                v_tooltip="'Open chat'",
                 click=f"{self.collapse_name} = false",
             )
             with v3.Template(v_else=True):
@@ -247,12 +248,14 @@ class VueChat(ChatLogic, v3.VCard):
 
                         v3.VIconBtn(
                             icon="mdi-account-question",
+                            v_tooltip="'Show replay buttons'",
                             click=f"{self.can_reexecute_name} = !{self.can_reexecute_name}",
                         )
                         with v3.VMenu():
                             with v3.Template(v_slot_activator="{ props }"):
                                 v3.VIconBtn(
                                     icon="mdi-head-sync-outline",
+                                    v_tooltip="'Saved chats'",
                                     v_bind="props",
                                 )
                             with v3.VList(density="compact"):
@@ -267,6 +270,7 @@ class VueChat(ChatLogic, v3.VCard):
                                     with v3.Template(v_slot_append=True):
                                         v3.VIconBtn(
                                             icon="mdi-delete-forever-outline",
+                                            v_tooltip="'Delete'",
                                             classes="ml-4",
                                             click=(
                                                 self.remove_chat_from_history,
@@ -276,14 +280,17 @@ class VueChat(ChatLogic, v3.VCard):
 
                         v3.VIconBtn(
                             icon="mdi-content-save-outline",
+                            v_tooltip="'Save chat'",
                             click=self.save,
                         )
                         v3.VIconBtn(
                             icon="mdi-trash-can-outline",
+                            v_tooltip="'Clear chat'",
                             click=f"{self.history_name} = []",
                         )
                         v3.VIconBtn(
                             icon="mdi-close",
+                            v_tooltip="'Close'",
                             click=f"{self.collapse_name} = true",
                         )
                         v3.VDivider()
@@ -314,6 +321,7 @@ class VueChat(ChatLogic, v3.VCard):
                         ):
                             v3.VIconBtn(
                                 icon="mdi-play",
+                                v_tooltip="'Replay'",
                                 density="compact",
                                 variant="outlined",
                                 size="small",
@@ -322,24 +330,36 @@ class VueChat(ChatLogic, v3.VCard):
 
                     html.Div(id=self.bottom_id)
                 with v3.VCardActions():
-                    v3.VTextField(
+                    with v3.VTextField(
                         autofocus=True,
                         v_model=(self.prompt_name, ""),
                         variant="outlined",
                         hide_details=True,
                         density="compact",
                         v_on_keypress_enter=self.process_prompt,
-                        append_inner_icon="mdi-chat-question-outline",
-                        prepend_inner_icon=(
-                            "trame_speech_allowed ? 'mdi-microphone' : false",
-                        ),
                         color=(f"{self.is_recording_name} ? 'red' : null",),
-                        click_prependInner=f"{self.is_recording_name} = !{self.is_recording_name}",
-                        click_appendInner=self.process_prompt,
                         placeholder=(
                             f"{self.is_recording_name} ? '🎤 Recording...' : `Type your request ${{ trame_speech_allowed ? 'or click the mic': ''}}...`",
                         ),
-                    )
+                    ):
+                        with v3.Template(v_slot_prepend_inner=True):
+                            v3.VIconBtn(
+                                v_if="trame_speech_allowed",
+                                icon="mdi-microphone",
+                                size="small",
+                                color=(
+                                    f"{self.is_recording_name} ? 'red' : undefined",
+                                ),
+                                v_tooltip=f"{self.is_recording_name} ? 'Stop recording' : 'Record'",
+                                click=f"{self.is_recording_name} = !{self.is_recording_name}",
+                            )
+                        with v3.Template(v_slot_append_inner=True):
+                            v3.VIconBtn(
+                                icon="mdi-chat-question-outline",
+                                size="small",
+                                v_tooltip="'Send'",
+                                click=self.process_prompt,
+                            )
 
 
 class ReactChat(ChatLogic, AbstractElement):
