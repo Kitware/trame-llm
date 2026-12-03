@@ -11,9 +11,9 @@ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 import sys
 
 from trame.app import TrameApp
-from trame.ui.html import DivLayout
+from trame.ui.mui import SinglePageLayout as MuiSinglePageLayout
 from trame.ui.vuetify3 import SinglePageLayout
-from trame.widgets import client, html, llm
+from trame.widgets import html, llm
 from trame_llm.core import LLMClient, ProgressType
 
 SAMPLE = [
@@ -101,14 +101,10 @@ class WidgetsApp(TrameApp):
                     self._chat()
 
     def _build_react_ui(self):
-        with DivLayout(self.server) as self.ui:
-            self.ui.root.style = {"height": "100vh", "position": "relative"}
-            client.Style("body { margin: 0; }")
-            html.H3(
-                "trame-llm widgets (React)",
-                style={"padding": "1rem", "fontFamily": "sans-serif"},
-            )
-            self._chat()
+        with MuiSinglePageLayout(self.server) as self.ui:
+            self.ui.title.set_text("trame-llm widgets (React)")
+            with self.ui.content:
+                self._chat()
 
 
 def main():
