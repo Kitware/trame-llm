@@ -11,7 +11,7 @@ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 import sys
 
 from trame.app import TrameApp
-from trame.ui.html import DivLayout
+from trame.ui import mui, vuetify3
 from trame.widgets import client, html, llm
 from trame_llm.core import LLMClient, ProgressType
 
@@ -62,17 +62,10 @@ SAVED_CHATS = {
 }
 
 
-CSS = """
-body { margin: 0; font-family: Roboto, sans-serif; }
-.app { display: flex; flex-direction: column; height: 100vh; }
-.app-bar {
-  padding: 12px 16px;
-  font-size: 1.25rem;
-  color: white;
-  background: #1976d2;
+LAYOUTS = {
+    "vue3": vuetify3.SinglePageLayout,
+    "react": mui.SinglePageLayout,
 }
-.app-content { flex: 1; position: relative; overflow: hidden; }
-"""
 
 
 class WidgetsApp(TrameApp):
@@ -97,18 +90,15 @@ class WidgetsApp(TrameApp):
         self.state[self.chat.previous_chats_name] = saved
 
     def _build_ui(self):
-        with DivLayout(self.server) as self.ui:
-            client.Style(CSS)
-            with html.Div(classes="app"):
-                html.Div(
-                    f"trame-llm widgets ({self.server.client_type})",
-                    classes="app-bar",
+        layout = LAYOUTS[self.server.client_type]
+        with layout(self.server) as self.ui:
+            self.ui.title.set_text("trame-llm widgets")
+            client.Style(".chat-area { position: relative; height: 100%; }")
+            with self.ui.content, html.Div(classes="chat-area"):
+                self.chat = llm.Chat(
+                    app_name="widgets-example",
+                    llm_client=self.llm_client,
                 )
-                with html.Div(classes="app-content"):
-                    self.chat = llm.Chat(
-                        app_name="widgets-example",
-                        llm_client=self.llm_client,
-                    )
 
 
 def main():
