@@ -7,7 +7,6 @@ authors = [
 ]
 dependencies = [
     "trame_client>=3.10",
-    "trame_vuetify",
     "markdown",
     "nh3",
     "fastmcp>=2.12, <=2.13.0.2",
@@ -37,11 +36,16 @@ dev = [
     "pytest-cov >=3",
     "nox",
 ]
+vue = [
+    "trame-vuetify>=3.3",
+]
+react = [
+    "trame-mui",
+]
 examples = [
     "trame",
     "vtk",
     "trame-vtk",
-    "trame-mui",
 ]
 
 [build-system]

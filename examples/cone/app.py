@@ -4,13 +4,11 @@ import vtk
 
 from trame.app import TrameApp
 from trame.decorators import change
-from trame.ui.vuetify3 import SinglePageLayout
+from trame.ui.vuetify4 import VAppLayout
 from trame.widgets import llm
 from trame.widgets import vtk as vtkw
-from trame.widgets import vuetify3 as v3
+from trame.widgets import vuetify4 as v4
 from trame_llm.core import LLMClient, ProgressType
-
-v3.enable_lab()
 
 
 class ConeVisualization:
@@ -124,11 +122,8 @@ class ConeAI(TrameApp):
         self.ctx.view.update()
 
     def _build_ui(self, **_):
-        with SinglePageLayout(self.server, full_height=True) as self.ui:
-            if not self.server.hot_reload:
-                self.ui.footer.hide()
-
-            with self.ui.content:
+        with VAppLayout(self.server, full_height=True) as self.ui:
+            with v4.VMain(style="height: 100vh"):
                 with vtkw.VtkRemoteView(
                     self.viz.render_window,
                     interactive_ratio=1,
@@ -155,11 +150,11 @@ class ConeAI(TrameApp):
                         llm_client=self.llm_client,
                     )
 
-            with self.ui.toolbar.clear() as tb:
-                tb.title = "Cone MCP"
-                v3.VSpacer()
-                v3.VLabel("{{ resolution }}")
-                v3.VSlider(
+            with v4.VAppBar(elevation=2):
+                v4.VAppBarTitle("Cone MCP")
+                v4.VSpacer()
+                v4.VLabel("{{ resolution }}")
+                v4.VSlider(
                     v_model=("resolution", 6),
                     min=3,
                     max=60,
@@ -169,7 +164,7 @@ class ConeAI(TrameApp):
                     style="max-width: 250px",
                     classes="mx-2",
                 )
-                v3.VColorInput(
+                v4.VColorInput(
                     hide_pip=True,
                     hide_actions=True,
                     v_model=("color", "#ffffff"),
@@ -180,7 +175,7 @@ class ConeAI(TrameApp):
                     style="max-width: 150px",
                     classes="mx-2",
                 )
-                v3.VBtn(icon="mdi-crop-free", click=self.ctx.view.reset_camera)
+                v4.VBtn(icon="mdi-crop-free", click=self.ctx.view.reset_camera)
 
 
 def main():
