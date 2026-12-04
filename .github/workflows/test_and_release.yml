@@ -77,6 +77,17 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.head_ref || github.ref_name }}
 
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Build React components
+        run: |
+          cd react-components
+          npm ci
+          npm run build
+
       - name: Python Semantic Release
         id: release
         uses: python-semantic-release/python-semantic-release@master
