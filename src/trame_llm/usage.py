@@ -119,6 +119,21 @@ class UsageTracker:
             cost,
         )
 
+    def record_claude_code(self, result, elapsed: float) -> None:
+        """Add one Claude Code turn, from its ResultMessage."""
+        usage = result.usage or {}
+        self.llm_calls += result.num_turns or 1
+        self.llm_seconds += elapsed
+        self.input_tokens += usage.get("input_tokens", 0) or 0
+        self.output_tokens += usage.get("output_tokens", 0) or 0
+        self.cached_input_tokens += usage.get("cache_read_input_tokens", 0) or 0
+        log.info(
+            "[Claude Code] %d turns | %.1fs | reported cost $%.4f",
+            result.num_turns or 0,
+            elapsed,
+            result.total_cost_usd or 0.0,
+        )
+
     def record_tool_call(self) -> None:
         self.tool_calls += 1
 

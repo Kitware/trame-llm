@@ -61,6 +61,9 @@ export default function ModelPicker({
               <input value={baseUrl} onChange={(e) => onBaseUrlChange?.(e.target.value)} />
             </label>
           ) : null}
+          {selected?.kind === "claude-code" ? (
+            <div className="tlm-note">Uses the Claude login on the machine running the app. Sign in once there with: claude, then /login.</div>
+          ) : (
           <label className="tlm-field">
             <span>API key</span>
             <input
@@ -71,6 +74,7 @@ export default function ModelPicker({
               onChange={(e) => onApiKeyChange?.(e.target.value)}
             />
           </label>
+          )}
           {info.error ? <div className="tlm-error">{info.error}</div> : null}
           <div className="tlm-actions">
             <button type="button" className="tlm-btn" onClick={() => onOpenChange?.(false)}>

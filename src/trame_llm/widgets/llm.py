@@ -843,7 +843,15 @@ class VueModelPicker(ModelPickerLogic, v4.VMenu):
                         density="compact",
                         hide_details=True,
                     )
+                    v4.VAlert(
+                        v_if=f"{selected}?.kind === 'claude-code'",
+                        text="Uses the Claude login on the machine running the app. Sign in once there with: claude, then /login.",
+                        type="info",
+                        variant="tonal",
+                        density="compact",
+                    )
                     v4.VTextField(
+                        v_else=True,
                         label="API key",
                         type="password",
                         autocomplete="off",

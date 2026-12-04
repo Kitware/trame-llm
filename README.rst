@@ -31,7 +31,8 @@ trame-llm works with any OpenAI-compatible API. Environment variables (or a
    * - Variable
      - Description
    * - ``LLM_PROVIDER``
-     - ``openai`` (default), ``anthropic``, ``gemini``, ``nim`` or ``llama``
+     - ``openai`` (default), ``anthropic``, ``gemini``, ``nim``, ``llama``
+       or ``claude-code``
    * - ``LLM_MODEL``
      - Model name; each provider has a default (see below)
    * - ``LLM_API_KEY``
@@ -103,6 +104,25 @@ reached by URL (streamable HTTP, or SSE for URLs ending in ``/sse``):
 
 ``llm.McpServers(llm_client=...)`` lets users do the same: add a server by URL,
 reconnect or remove it, and turn its tools on or off.
+
+Claude Code
+----------------------------------------
+
+The ``claude-code`` provider runs each turn through Claude Code with the Claude
+login on the machine running the app, so people can use their Claude plan
+instead of an API key. Install the extra and sign in once on that machine:
+
+.. code-block:: console
+
+    pip install "trame-llm[claude]"
+    claude      # then /login
+
+Claude Code calls the app's MCP tools; its own tools (shell, files, web) are
+off and the user's Claude Code settings are not loaded. Each conversation
+resumes its Claude Code session. Choose it with ``LLM_PROVIDER=claude-code``
+or in the model picker. Since one login serves everyone using the app, it
+suits a local app or one process per user. Programmatic use of Claude Code
+draws on the plan's Agent SDK allowance; check Anthropic's current terms.
 
 Message colors
 ----------------------------------------

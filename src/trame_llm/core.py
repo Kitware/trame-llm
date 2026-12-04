@@ -21,6 +21,10 @@ from .usage import UsageTracker
 
 logger = logging.getLogger(__name__)
 
+# Roles chat.completions accepts; other entries (such as a Claude Code
+# session) stay in the history without being sent.
+CHAT_ROLES = {"system", "user", "assistant", "tool"}
+
 DEFAULT_STYLE = {"icon": "mdi-dots-horizontal", "tone": "info", "side": "end"}
 
 # tone names the meaning of a message; each client maps it to a color through
@@ -86,6 +90,7 @@ class ProviderConfig:
     key_env: str | None = None
     local: bool = False
     model: str | None = None
+    kind: str = "openai"
     api_key: str | None = field(default=None, repr=False)
 
     def info(self, provider_id: str) -> dict:
@@ -97,6 +102,7 @@ class ProviderConfig:
             "default_model": self.default_model,
             "model": self.model,
             "local": self.local,
+            "kind": self.kind,
             "has_key": bool(self.api_key),
         }
 
@@ -132,6 +138,12 @@ def default_providers() -> dict[str, ProviderConfig]:
             base_url="http://localhost:11434/v1",
             default_model="llama3",
             local=True,
+        ),
+        "claude-code": ProviderConfig(
+            name="Claude Code (your Claude login)",
+            base_url=None,
+            default_model="sonnet",
+            kind="claude-code",
         ),
     }
 
@@ -372,6 +384,11 @@ class LLMClient:
         provider = self.config.active_provider
         if provider is None:
             self.connection_error = f"Unknown provider: {self.config.provider}"
+        elif provider.kind == "claude-code":
+            from . import claude_code
+
+            if not claude_code.available():
+                self.connection_error = "Claude Code needs the claude extra: pip install 'trame-llm[claude]'"
         elif not provider.base_url:
             self.connection_error = f"{provider.name}: no base URL"
         elif not provider.api_key and not provider.local:
@@ -414,6 +431,10 @@ class LLMClient:
     async def list_models(self, provider=None) -> list[str]:
         """Models the provider reports, or its default model if it can't be asked."""
         config = self.config.providers[provider or self.config.provider]
+        if config.kind == "claude-code":
+            from . import claude_code
+
+            return list(claude_code.MODELS)
         models = []
         if config.base_url and (config.api_key or config.local):
             try:
@@ -544,7 +565,7 @@ class LLMClient:
             try:
                 return await self.openai_client.chat.completions.create(
                     model=self.config.model,
-                    messages=messages,
+                    messages=[m for m in messages if m["role"] in CHAT_ROLES],
                     tools=self.tools or None,
                     temperature=0.0 if attempt == 0 else 0.3,
                 )
@@ -558,7 +579,9 @@ class LLMClient:
             "now in plain text from the tool results so far.",
         }
         return await self.openai_client.chat.completions.create(
-            model=self.config.model, messages=[*messages, note], temperature=0.0
+            model=self.config.model,
+            messages=[*(m for m in messages if m["role"] in CHAT_ROLES), note],
+            temperature=0.0,
         )
 
     async def process_prompt(self, user_message, messages=None, progress=None):
@@ -573,6 +596,19 @@ class LLMClient:
         report = progress or self._progress
         try:
             report(ProgressType.USER, "User prompt received")
+
+            provider = self.config.active_provider
+            if (
+                provider
+                and provider.kind == "claude-code"
+                and not self.connection_error
+            ):
+                from . import claude_code
+
+                if not messages:
+                    messages.append({"role": "system", "content": ""})
+                await claude_code.run_turn(self, user_message, messages, report)
+                return
 
             if self.openai_client is None:
                 msg = self.connection_error or "No model is connected"

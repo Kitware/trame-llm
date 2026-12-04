@@ -412,3 +412,10 @@
 .tlc-steps-body {
   padding: 0 8px 4px;
 }
+
+.tlm-note {
+  padding: 8px 12px;
+  border-radius: var(--tlc-radius, 4px);
+  background: var(--trame-llm-info);
+  font-size: 0.8rem;
+}

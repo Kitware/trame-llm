@@ -42,6 +42,9 @@ vue = [
 react = [
     "trame-mui",
 ]
+claude = [
+    "claude-agent-sdk>=0.2",
+]
 examples = [
     "trame",
     "vtk",
