@@ -1,5 +1,4 @@
 from trame_llm.widgets.llm import *  # noqa: F403
-from trame_llm.widgets.model_picker import *  # noqa: F403
 
 
 def initialize(server):
