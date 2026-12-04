@@ -4,7 +4,8 @@
     python app.py --react    # React
 
 The sample shows each message style, and the history menu lists two saved
-chats. New prompts go to the provider set with
+chats. The app bar holds the model picker and the MCP servers panel; the app
+registers two demo tools, and mcp_server.py serves more by URL. New prompts go to the provider set with
 LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 """
 
@@ -68,10 +69,31 @@ LAYOUTS = {
 }
 
 
+class DemoTools:
+    """Tools registered in the app's own process."""
+
+    @property
+    def mcp(self):
+        return {
+            "name": "Demo tools",
+            "instructions": "Use the demo tools for arithmetic.",
+            "tools": [self.add, self.multiply],
+        }
+
+    def add(self, a: float, b: float) -> float:
+        """Add two numbers."""
+        return a + b
+
+    def multiply(self, a: float, b: float) -> float:
+        """Multiply two numbers."""
+        return a * b
+
+
 class WidgetsApp(TrameApp):
     def __init__(self, client_type):
         super().__init__(client_type=client_type)
         self.llm_client = LLMClient(system_prompt="You are a concise assistant.")
+        self.llm_client.register_mcp(DemoTools())
         self._build_ui()
 
         self._add_saved_chats()
@@ -99,6 +121,7 @@ class WidgetsApp(TrameApp):
             with self.ui.toolbar:
                 html.Div(classes="spacer")
                 llm.ModelPicker(llm_client=self.llm_client)
+                llm.McpServers(llm_client=self.llm_client)
             with self.ui.content, html.Div(classes="chat-area"):
                 self.chat = llm.Chat(
                     app_name="widgets-example",

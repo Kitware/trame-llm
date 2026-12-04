@@ -44,7 +44,7 @@ export function Svg({ path, size = 20, color = "currentColor" }) {
   );
 }
 
-function IconButton({ path, title, onClick, active, color }) {
+export function IconButton({ path, title, onClick, active, color }) {
   return (
     <button
       type="button"

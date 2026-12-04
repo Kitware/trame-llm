@@ -275,3 +275,46 @@
 .tlm-btn--primary {
   color: var(--tlc-primary, #1976d2);
 }
+
+.tlm-panel--wide {
+  width: 420px;
+}
+
+.tlm-muted {
+  font-size: 0.75rem;
+  color: rgba(0, 0, 0, 0.6);
+}
+
+.tlm-server {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tlm-server-head {
+  display: flex;
+  align-items: center;
+}
+
+.tlm-server-name {
+  flex: 1;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.tlm-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 4px;
+}
+
+.tlm-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.tlm-add .tlm-field {
+  flex: 1;
+}
