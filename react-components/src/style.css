@@ -379,3 +379,36 @@
   border-radius: 50%;
   background: var(--tlc-accent, #1976d2);
 }
+
+.tlc-steps {
+  margin: 0 0 4px 8px;
+  border: thin solid var(--tlc-line, rgba(0, 0, 0, 0.12));
+  border-radius: var(--tlc-radius, 4px);
+}
+
+.tlc-steps--error {
+  border-color: var(--trame-llm-error);
+}
+
+.tlc-steps-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tlc-steps-running {
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
+
+.tlc-steps-body {
+  padding: 0 8px 4px;
+}

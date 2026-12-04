@@ -83,7 +83,9 @@ and saves each one after every turn as a JSON file in
 them elsewhere, or ``conversations_dir=False`` to keep them in memory. The list
 in the panel switches, renames, pins and deletes conversations. A reply always
 lands in the conversation that asked for it, even if the user has switched to
-another one meanwhile. Apps driving the client directly can do the same with
+another one meanwhile. Each turn's steps (tool calls, their results and
+progress notes) fold into one collapsible block, so the request and the reply
+stay easy to follow. Apps driving the client directly can do the same with
 ``llm_client.process_prompt(prompt, messages=..., progress=...)``.
 
 MCP servers

@@ -27,6 +27,39 @@ except ImportError:
 
 __all__ = ["Chat", "McpServers", "ModelPicker"]
 
+
+def group_steps(entries, running=False):
+    """Fold each turn's intermediate messages (progress notes, tool calls and
+    their results) into one block for display. The request, the reply and
+    errors stay as they are."""
+    blocks, steps = [], None
+    for entry in entries:
+        if not entry.get("step"):
+            if entry.get("tone") == "user":
+                steps = None
+            blocks.append(entry)
+            continue
+        if steps is None:
+            steps = {"steps": [], "tools": [], "error": False}
+            blocks.append(steps)
+        steps["steps"].append(entry)
+        text = entry.get("text") or ""
+        if text.startswith("Calling: "):
+            steps["tools"].append(text.removeprefix("Calling: "))
+        steps["error"] = steps["error"] or entry.get("tone") == "error"
+
+    for block in blocks:
+        if "steps" in block:
+            count = len(block["steps"])
+            tools = ", ".join(dict.fromkeys(block["tools"]))
+            block["label"] = f"{count} step{'' if count == 1 else 's'}" + (
+                f": {tools}" if tools else ""
+            )
+    if running and steps is not None:
+        steps["running"] = True
+    return blocks
+
+
 BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
 
 
@@ -165,7 +198,9 @@ class ChatLogic:
 
     def _publish(self):
         with self.state:
-            self.state[self.history_name] = list(self.current.entries)
+            self.state[self.history_name] = group_steps(
+                self.current.entries, self.current.busy
+            )
             self.state[self.current_name] = self._current_id
             self.state[self.conversations_name] = [
                 {
@@ -446,33 +481,72 @@ class VueChat(ChatLogic, v4.VCard):
                     v_show=f"{self.history_name}.length",
                 ):
                     v4.VSpacer()
-                    with v4.VAlert(
-                        v_for=f"entry, idx in {self.history_name}",
-                        key="idx",
-                        icon=("entry.icon",),
-                        text=("entry.html ? undefined : entry.text",),
-                        color=("`var(--trame-llm-${entry.tone})`",),
-                        border=("entry.side",),
-                        classes=("entry.side === 'start' ? 'mb-1 mr-2' : 'mb-1 ml-2'",),
-                        density="compact",
+                    with v4.Template(
+                        v_for=f"(entry, idx) in {self.history_name}", key="idx"
                     ):
-                        html.Div(
-                            v_if="entry.html",
-                            v_html="entry.html",
-                            classes="trame-llm-markdown",
-                        )
-                        with v4.Template(
-                            v_slot_append=True,
-                            v_if=f"{self.can_reexecute_name} && entry.can_replay",
+                        with v4.VExpansionPanels(
+                            v_if="entry.steps",
+                            classes="mb-1 ml-2",
+                            variant="accordion",
                         ):
-                            v4.VIconBtn(
-                                icon="mdi-play",
-                                v_tooltip="'Replay'",
-                                density="compact",
-                                variant="outlined",
-                                size="small",
-                                click=(self.process_prompt, "[entry.text]"),
+                            with v4.VExpansionPanel(
+                                classes="trame-llm-steps",
+                                color=(
+                                    "entry.error ? 'var(--trame-llm-error)' : undefined",
+                                ),
+                            ):
+                                with v4.VExpansionPanelTitle(classes="py-1"):
+                                    v4.VIcon(
+                                        icon="mdi-format-list-checks",
+                                        size="small",
+                                        classes="mr-2",
+                                    )
+                                    html.Span("{{ entry.label }}")
+                                    v4.VProgressCircular(
+                                        v_if="entry.running",
+                                        indeterminate=True,
+                                        size=14,
+                                        width=2,
+                                        classes="ml-2",
+                                    )
+                                with v4.VExpansionPanelText():
+                                    v4.VAlert(
+                                        v_for="(step, s) in entry.steps",
+                                        key="s",
+                                        icon=("step.icon",),
+                                        text=("step.text",),
+                                        color=("`var(--trame-llm-${step.tone})`",),
+                                        density="compact",
+                                        classes="mb-1",
+                                    )
+                        with v4.VAlert(
+                            v_else=True,
+                            icon=("entry.icon",),
+                            text=("entry.html ? undefined : entry.text",),
+                            color=("`var(--trame-llm-${entry.tone})`",),
+                            border=("entry.side",),
+                            classes=(
+                                "entry.side === 'start' ? 'mb-1 mr-2' : 'mb-1 ml-2'",
+                            ),
+                            density="compact",
+                        ):
+                            html.Div(
+                                v_if="entry.html",
+                                v_html="entry.html",
+                                classes="trame-llm-markdown",
                             )
+                            with v4.Template(
+                                v_slot_append=True,
+                                v_if=f"{self.can_reexecute_name} && entry.can_replay",
+                            ):
+                                v4.VIconBtn(
+                                    icon="mdi-play",
+                                    v_tooltip="'Replay'",
+                                    density="compact",
+                                    variant="outlined",
+                                    size="small",
+                                    click=(self.process_prompt, "[entry.text]"),
+                                )
 
                     html.Div(id=self.bottom_id)
                 with v4.VCardActions():

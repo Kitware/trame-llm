@@ -48,3 +48,7 @@
   padding: 0.15em 0.5em;
   border-bottom: 1px solid rgba(0, 0, 0, 0.15);
 }
+
+.trame-llm-steps .v-expansion-panel-title {
+  min-height: 36px;
+}

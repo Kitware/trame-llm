@@ -8,6 +8,7 @@ from trame.app import get_server
 from trame.ui.html import DivLayout
 from trame.widgets import llm
 from trame_llm.core import LLMClient
+from trame_llm.widgets.llm import group_steps
 
 _servers = itertools.count()
 
@@ -69,7 +70,7 @@ def test_reply_lands_in_its_own_conversation(client_type, tmp_path):
     assert "echo second" in _texts(second)
     assert first.unseen is True
     assert chat.current is second
-    assert chat.state[chat.history_name] == second.entries
+    assert chat.state[chat.history_name] == group_steps(second.entries)
     assert [m["content"] for m in first.messages[1:]] == ["first", "echo first"]
 
     reloaded = asyncio.run(_reload(client_type, tmp_path))

@@ -27,15 +27,25 @@ DEFAULT_STYLE = {"icon": "mdi-dots-horizontal", "tone": "info", "side": "end"}
 # the --trame-llm-<tone> CSS variables in serve/tones.css.
 MSG_STYLES = {
     "request": {"tone": "user", "side": "start", "can_replay": True},
-    "user": {"icon": "mdi-account", "tone": "user", "side": "end"},
-    "llm": {"icon": "mdi-brain", "tone": "assistant", "side": "end"},
+    "user": {"icon": "mdi-account", "tone": "user", "side": "end", "step": True},
+    "llm": {"icon": "mdi-brain", "tone": "assistant", "side": "end", "step": True},
     "llm-response": {"icon": "mdi-brain", "tone": "assistant", "side": "end"},
-    "mcp-selection": {"icon": "mdi-source-branch", "tone": "info", "side": "end"},
-    "mcp": {"icon": "mdi-cog", "tone": "info", "side": "end"},
-    "mcp-error": {"icon": "mdi-cog", "tone": "error", "side": "end"},
-    "tool": {"icon": "mdi-hammer", "tone": "tool", "side": "end"},
-    "result": {"icon": "mdi-check", "tone": "success", "side": "end"},
-    "complete": {"icon": "mdi-flag-checkered", "tone": "success", "side": "end"},
+    "mcp-selection": {
+        "icon": "mdi-source-branch",
+        "tone": "info",
+        "side": "end",
+        "step": True,
+    },
+    "mcp": {"icon": "mdi-cog", "tone": "info", "side": "end", "step": True},
+    "mcp-error": {"icon": "mdi-cog", "tone": "error", "side": "end", "step": True},
+    "tool": {"icon": "mdi-hammer", "tone": "tool", "side": "end", "step": True},
+    "result": {"icon": "mdi-check", "tone": "success", "side": "end", "step": True},
+    "complete": {
+        "icon": "mdi-flag-checkered",
+        "tone": "success",
+        "side": "end",
+        "step": True,
+    },
     "incomplete": {
         "icon": "mdi-chat-processing-outline",
         "tone": "warning",

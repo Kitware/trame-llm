@@ -9,6 +9,9 @@ import {
   mdiChatProcessingOutline,
   mdiChatQuestionOutline,
   mdiCheck,
+  mdiChevronDown,
+  mdiChevronRight,
+  mdiFormatListChecks,
   mdiClose,
   mdiCog,
   mdiDeleteForeverOutline,
@@ -145,6 +148,27 @@ function ConversationMenu({ conversations, current, onSelect, onRename, onPin, o
   );
 }
 
+function Steps({ block }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`tlc-steps${block.error ? " tlc-steps--error" : ""}`}>
+      <button type="button" className="tlc-steps-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Svg path={open ? mdiChevronDown : mdiChevronRight} size={18} />
+        <Svg path={mdiFormatListChecks} size={16} />
+        <span>{block.label}</span>
+        {block.running ? <span className="tlc-steps-running">running</span> : null}
+      </button>
+      {open ? (
+        <div className="tlc-steps-body">
+          {block.steps.map((entry, i) => (
+            <Message key={i} entry={entry} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function Chat({
   title = "Interactive chat",
   history = [],
@@ -233,9 +257,13 @@ export default function Chat({
       </div>
 
       <div className="tlc-messages">
-        {history.map((entry, i) => (
-          <Message key={i} entry={entry} canReplay={canReexecute} onReplay={onReplay} />
-        ))}
+        {history.map((entry, i) =>
+          entry.steps ? (
+            <Steps key={i} block={entry} />
+          ) : (
+            <Message key={i} entry={entry} canReplay={canReexecute} onReplay={onReplay} />
+          ),
+        )}
         <div ref={bottomRef} />
       </div>
 
