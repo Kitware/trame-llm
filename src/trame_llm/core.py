@@ -495,8 +495,9 @@ class LLMClient:
         async with Client(mcp) as client:
             return await client.read_resource(uri)
 
-    def log_response(self, response, elapsed: float = 0.0):
+    def log_response(self, response, elapsed: float = 0.0, progress=None):
         """Record usage and report progress for a chat.completions response."""
+        report = progress or self._progress
         self.usage.record_response(response, elapsed)
 
         if not response.choices:
@@ -504,28 +505,26 @@ class LLMClient:
         choice = response.choices[0]
         msg = choice.message
         if choice.finish_reason == "length":
-            self._progress(ProgressType.INCOMPLETE, "Max tokens reached")
+            report(ProgressType.INCOMPLETE, "Max tokens reached")
             return
         if choice.finish_reason == "content_filter":
-            self._progress(ProgressType.LLM_REFUSAL, "Content filtered")
+            report(ProgressType.LLM_REFUSAL, "Content filtered")
             return
         if msg.refusal:
-            self._progress(ProgressType.LLM_REFUSAL, msg.refusal)
+            report(ProgressType.LLM_REFUSAL, msg.refusal)
             return
         if msg.tool_calls:
             for tc in msg.tool_calls:
-                self._progress(
-                    ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}"
-                )
+                report(ProgressType.MCP_SELECTION, f"Calling: {tc.function.name}")
         elif msg.content:
-            self._progress(ProgressType.LLM_RESPONSE, msg.content)
+            report(ProgressType.LLM_RESPONSE, msg.content)
         else:
             logger.info(
                 "Reply with no content or tool calls (finish_reason=%s)",
                 choice.finish_reason,
             )
 
-    async def _create_with_retry(self, attempts: int = 3):
+    async def _create_with_retry(self, messages, report, attempts: int = 3):
         """One chat completion. Ollama answers a malformed tool call with a 500 "error parsing
         tool call": retry at a slightly higher temperature, since temperature 0 repeats it, and
         as a last resort ask for a text answer from the results so far, with no tools."""
@@ -535,43 +534,51 @@ class LLMClient:
             try:
                 return await self.openai_client.chat.completions.create(
                     model=self.config.model,
-                    messages=self._messages,
+                    messages=messages,
                     tools=self.tools or None,
                     temperature=0.0 if attempt == 0 else 0.3,
                 )
             except InternalServerError as e:
                 if "error parsing tool call" not in str(e):
                     raise
-                self._progress(ProgressType.LLM, "Retrying after a malformed tool call")
+                report(ProgressType.LLM, "Retrying after a malformed tool call")
         note = {
             "role": "system",
             "content": "Your last tool call could not be parsed. Answer the user "
             "now in plain text from the tool results so far.",
         }
         return await self.openai_client.chat.completions.create(
-            model=self.config.model, messages=[*self._messages, note], temperature=0.0
+            model=self.config.model, messages=[*messages, note], temperature=0.0
         )
 
-    async def process_prompt(self, user_message):
-        """Process a prompt using chat.completions — works with Ollama, LM Studio, OpenAI."""
+    async def process_prompt(self, user_message, messages=None, progress=None):
+        """Answer a prompt, calling tools as needed.
+
+        ``messages`` is the conversation's history, extended in place; it
+        defaults to the client's own list. ``progress(msg_type, text)``
+        receives this call's progress in place of the client's handler, so
+        several conversations can run at once and each hears only its own.
+        """
+        messages = self._messages if messages is None else messages
+        report = progress or self._progress
         try:
-            self._progress(ProgressType.USER, "User prompt received")
+            report(ProgressType.USER, "User prompt received")
 
             if self.openai_client is None:
                 msg = self.connection_error or "No model is connected"
                 raise ValueError(msg)
 
-            self._progress(ProgressType.LLM, "LLM processing prompt")
+            report(ProgressType.LLM, "LLM processing prompt")
 
             # Build or extend message history for conversation continuity
-            if not self._messages:
-                self._messages.append({"role": "system", "content": ""})
-            if self._messages[0]["role"] == "system":
-                self._messages[0]["content"] = self.system_message()
-            self._messages.append({"role": "user", "content": user_message})
+            if not messages:
+                messages.append({"role": "system", "content": ""})
+            if messages[0]["role"] == "system":
+                messages[0]["content"] = self.system_message()
+            messages.append({"role": "user", "content": user_message})
             if self.history_full_turns is not None:
                 compact_tool_results(
-                    self._messages,
+                    messages,
                     self.history_full_turns,
                     self.history_tool_result_chars,
                 )
@@ -581,10 +588,10 @@ class LLMClient:
                 iteration += 1
 
                 t0 = time.perf_counter()
-                response = await self._create_with_retry()
+                response = await self._create_with_retry(messages, report)
                 elapsed = time.perf_counter() - t0
 
-                self.log_response(response, elapsed)
+                self.log_response(response, elapsed, report)
 
                 msg = response.choices[0].message
 
@@ -614,11 +621,11 @@ class LLMClient:
                     assistant_msg["tool_calls"] = [
                         tc.model_dump() for tc in msg.tool_calls
                     ]
-                self._messages.append(assistant_msg)
+                messages.append(assistant_msg)
 
                 # No tool calls → done
                 if not msg.tool_calls:
-                    self._progress(ProgressType.COMPLETE, "Done")
+                    report(ProgressType.COMPLETE, "Done")
                     return
 
                 # Execute all tool calls and collect results
@@ -630,16 +637,16 @@ class LLMClient:
 
                     if isinstance(mcp_result, str):
                         content = json.dumps({"error": mcp_result})
-                        self._progress(ProgressType.MCP_ERROR, mcp_result)
+                        report(ProgressType.MCP_ERROR, mcp_result)
                     else:
                         content = json.dumps(mcp_result.structured_content)
                         if mcp_result.is_error:
-                            self._progress(ProgressType.MCP_ERROR, str(mcp_result))
+                            report(ProgressType.MCP_ERROR, str(mcp_result))
                         else:
                             for m in mcp_result.content:
-                                self._progress(ProgressType.MCP, m.text)
+                                report(ProgressType.MCP, m.text)
 
-                    self._messages.append(
+                    messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": tc.id,
@@ -647,11 +654,11 @@ class LLMClient:
                         }
                     )
 
-            self._progress(
+            report(
                 ProgressType.MAX_ITERATION,
                 f"We reached the limit of iterations ({self._max_iteractions}).",
             )
 
         except Exception as e:
             logger.exception("Prompt failed")
-            self._progress(ProgressType.ERROR, str(e))
+            report(ProgressType.ERROR, str(e))
