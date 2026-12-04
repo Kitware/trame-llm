@@ -7,7 +7,8 @@ authors = [
 ]
 dependencies = [
     "trame_client>=3.10",
-    "trame_vuetify",
+    "markdown",
+    "nh3",
     "fastmcp>=2.12, <=2.13.0.2",
     "openai>=1",
     "python-dotenv",
@@ -35,6 +36,15 @@ dev = [
     "pytest-cov >=3",
     "nox",
 ]
+vue = [
+    "trame-vuetify>=3.3",
+]
+react = [
+    "trame-mui",
+]
+claude = [
+    "claude-agent-sdk>=0.2",
+]
 examples = [
     "trame",
     "vtk",
@@ -47,6 +57,9 @@ build-backend = "hatchling.build"
 
 
 [tool.hatch.build]
+artifacts = [
+  "/src/trame_llm/module/serve/react",
+]
 include = [
   "/src/**/*.py",
   "/src/trame_llm/**/*.js",
@@ -100,6 +113,7 @@ isort.required-imports = []
 "noxfile.py" = ["T20"]
 "src/**" = ["SIM117"]
 [tool.semantic_release]
+allow_zero_version = false
 version_toml = [
     "pyproject.toml:project.version",
 ]
