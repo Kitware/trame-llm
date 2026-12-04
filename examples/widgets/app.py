@@ -3,8 +3,8 @@
     python app.py            # Vue (vuetify3)
     python app.py --react    # React
 
-The sample shows each message style, and the history menu lists two saved
-chats. The app bar holds the model picker and the MCP servers panel; the app
+The sample shows each message style, and the conversation list holds
+three sample conversations. The app bar holds the model picker and the MCP servers panel; the app
 registers two demo tools, and mcp_server.py serves more by URL. New prompts go to the provider set with
 LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 """
@@ -47,15 +47,15 @@ actor.property.color = (1, 0, 0)
     (ProgressType.ERROR, "Example error message"),
 ]
 
-SAVED_CHATS = {
-    "Mon 30 Nov 2026, 10:12AM": [
+SAMPLE_CONVERSATIONS = {
+    "What does vtkContourFilter do?": [
         (ProgressType.REQUEST, "What does vtkContourFilter do?"),
         (
             ProgressType.LLM_RESPONSE,
             "It extracts **isosurfaces** (or isolines in 2D) from point scalars.",
         ),
     ],
-    "Tue 01 Dec 2026, 03:45PM": [
+    "Make the cone smoother": [
         (ProgressType.REQUEST, "Make the cone smoother"),
         (ProgressType.MCP, "Calling update_resolution(resolution=64)"),
         (ProgressType.LLM_RESPONSE, "The cone now has 64 sides."),
@@ -96,20 +96,18 @@ class WidgetsApp(TrameApp):
         self.llm_client.register_mcp(DemoTools())
         self._build_ui()
 
-        self._add_saved_chats()
-        for msg_type, text in SAMPLE:
-            self.chat.add_message(msg_type, text)
+        self._add_samples()
         self.state[self.chat.collapse_name] = False
 
-    def _add_saved_chats(self):
-        saved = {}
-        for name, messages in SAVED_CHATS.items():
+    def _add_samples(self):
+        """Sample conversations, added while none are saved."""
+        if any(c.entries for c in self.chat.conversations):
+            return
+        samples = {**SAMPLE_CONVERSATIONS, "Message styles": SAMPLE}
+        for title, messages in samples.items():
+            conversation = self.chat.new_conversation(title=title)
             for msg_type, text in messages:
-                self.chat.add_message(msg_type, text)
-            saved[name] = self.chat.history
-            self.state[self.chat.history_name] = []
-        saved.update(self.state[self.chat.previous_chats_name])
-        self.state[self.chat.previous_chats_name] = saved
+                self.chat.add_message(msg_type, text, conversation)
 
     def _build_ui(self):
         layout = LAYOUTS[self.server.client_type]

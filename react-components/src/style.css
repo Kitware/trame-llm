@@ -328,3 +328,54 @@
   opacity: 0.4;
   cursor: default;
 }
+
+.tlc-menu--conversations {
+  width: 22rem;
+}
+
+.tlc-conv {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 4px 4px 12px;
+}
+
+.tlc-conv:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.tlc-conv--current {
+  background: var(--tlc-accent-tint, rgba(25, 118, 210, 0.12));
+}
+
+.tlc-conv-text {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.tlc-conv-text input {
+  width: 100%;
+  font: inherit;
+  padding: 2px 4px;
+}
+
+.tlc-conv-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tlc-conv-meta {
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
+
+.tlc-conv-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--tlc-accent, #1976d2);
+}

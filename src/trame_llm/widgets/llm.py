@@ -1,5 +1,6 @@
-import json
+import time
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from trame_client.widgets.core import HTML_CTX, AbstractElement
@@ -8,6 +9,7 @@ from trame_vuetify.module import v3_lab
 
 from trame.widgets import client, html, react
 from trame.widgets import vuetify3 as v3
+from trame_llm.conversations import Conversation, ConversationStore
 from trame_llm.core import ProgressType
 from trame_llm.render import markdown_to_html
 
@@ -23,41 +25,53 @@ BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? 
 
 
 class ChatLogic:
-    """State and LLM handling shared by the Vue and React chat widgets."""
+    """State and LLM handling shared by the Vue and React chat widgets.
+
+    The chat keeps several conversations. Each has its own model history, so
+    a reply always lands in the conversation that asked, even after the user
+    has switched to another one. Conversations are saved after every turn.
+    """
 
     _instance_count = 0
 
+    def _name(self, key):
+        return f"{self._prefix}_{key}"
+
     @property
     def collapse_name(self):
-        return f"{self._prefix}_collapsed"
+        return self._name("collapsed")
 
     @property
     def history_name(self):
-        return f"{self._prefix}_history"
+        return self._name("history")
 
     @property
     def prompt_name(self):
-        return f"{self._prefix}_prompt"
+        return self._name("prompt")
 
     @property
-    def previous_chats_name(self):
-        return f"{self._prefix}_previous_chats"
+    def conversations_name(self):
+        return self._name("conversations")
+
+    @property
+    def current_name(self):
+        return self._name("current")
 
     @property
     def can_reexecute_name(self):
-        return f"{self._prefix}_reexecute"
+        return self._name("reexecute")
 
     @property
     def is_recording_name(self):
-        return f"{self._prefix}_recording"
+        return self._name("recording")
+
+    @property
+    def bottom_id(self):
+        return self._name("bottom")
 
     @property
     def is_recording(self):
         return self.state[self.is_recording_name]
-
-    @property
-    def bottom_id(self):
-        return f"{self._prefix}_bottom"
 
     @property
     def prompt(self):
@@ -75,17 +89,25 @@ class ChatLogic:
     def llm_client(self):
         return self._llm_client
 
-    @property
-    def llm_history_file(self):
-        parent_directory = Path("~/.trame-llm.history").expanduser()
-        parent_directory.mkdir(parents=True, exist_ok=True)
-        return parent_directory / self._app_name
-
     @llm_client.setter
     def llm_client(self, value):
         self._llm_client = value
 
-    def _setup_chat(self, enabled_message_types, llm_client, app_name):
+    @property
+    def conversations(self):
+        """All conversations, pinned first, then most recently updated."""
+        return sorted(
+            self._conversations.values(),
+            key=lambda c: (not c.pinned, -c.updated),
+        )
+
+    @property
+    def current(self):
+        return self._conversations.get(self._current_id)
+
+    def _setup_chat(
+        self, enabled_message_types, llm_client, app_name, conversations_dir
+    ):
         ChatLogic._instance_count += 1
         self._app_name = app_name
         self._llm_client = llm_client
@@ -95,23 +117,31 @@ class ChatLogic:
             if enabled_message_types is None
             else set(enabled_message_types)
         )
+        if conversations_dir is None:
+            conversations_dir = Path("~/.trame-llm/conversations") / app_name
+        self._store = ConversationStore(conversations_dir or None)
+        self._conversations = {c.id: c for c in self._store.load()}
+        self._current_id = None
 
         if self.llm_client:
             self.llm_client.set_progress_handler(self.add_message)
 
     def _setup_state(self):
         self.state.setdefault(self.history_name, [])
+        self.state.setdefault(self.conversations_name, [])
+        self.state.setdefault(self.current_name, None)
         self.state.setdefault(self.is_recording_name, False)
-        self.state.setdefault(self.previous_chats_name, {})
         self.state.setdefault(self.can_reexecute_name, False)
+        for key in ("menu", "editing", "rename"):
+            self.state.setdefault(self._name(key), None)
 
         self.state.change(self.is_recording_name)(self._on_recording_change)
 
-        # load history
-        if self.llm_history_file.exists():
-            self.state[self.previous_chats_name] = json.loads(
-                self.llm_history_file.read_text()
-            )
+        recent = self.conversations
+        if recent:
+            self.select_conversation(recent[0].id)
+        else:
+            self.new_conversation()
 
         if self.llm_client:
             if self.server.running:
@@ -127,24 +157,69 @@ class ChatLogic:
     def enabled_message_types(self, value):
         self._active_msg_types = set(value)
 
-    def save(self):
-        now = datetime.now()
-        new_name = now.strftime("%a %d %b %Y, %I:%M%p")
-        self.state[self.previous_chats_name][new_name] = self.state[self.history_name]
-        self.llm_history_file.write_text(
-            json.dumps(self.state[self.previous_chats_name])
-        )
-        self.state.dirty(self.previous_chats_name)
+    def _publish(self):
+        with self.state:
+            self.state[self.history_name] = list(self.current.entries)
+            self.state[self.current_name] = self._current_id
+            self.state[self.conversations_name] = [
+                {
+                    **c.summary(),
+                    "updated_text": datetime.fromtimestamp(c.updated).strftime(
+                        "%a %d %b, %H:%M"
+                    ),
+                }
+                for c in self.conversations
+            ]
 
-    def load_chat_from_history(self, name):
-        self.state[self.history_name] = self.state[self.previous_chats_name][name]
+    def new_conversation(self, title=None):
+        """Start a conversation, reusing the current one while it is empty."""
+        conversation = self.current
+        if conversation is None or conversation.entries or conversation.busy:
+            conversation = Conversation()
+            self._conversations[conversation.id] = conversation
+        if title:
+            conversation.title = title
+        self._current_id = conversation.id
+        self._publish()
+        return conversation
 
-    def remove_chat_from_history(self, name):
-        self.state[self.previous_chats_name].pop(name)
-        self.llm_history_file.write_text(
-            json.dumps(self.state[self.previous_chats_name])
-        )
-        self.state.dirty(self.previous_chats_name)
+    def select_conversation(self, conversation_id):
+        if conversation_id in self._conversations:
+            self._current_id = conversation_id
+            self.current.unseen = False
+            self._set(self._name("menu"), False)
+            self._publish()
+
+    def rename_conversation(self, conversation_id, title):
+        self._set(self._name("editing"), None)
+        conversation = self._conversations.get(conversation_id)
+        if conversation and (title := " ".join((title or "").split())):
+            conversation.title = title
+            self._save(conversation)
+            self._publish()
+
+    def pin_conversation(self, conversation_id, pinned):
+        conversation = self._conversations.get(conversation_id)
+        if conversation:
+            conversation.pinned = bool(pinned)
+            self._save(conversation)
+            self._publish()
+
+    def delete_conversation(self, conversation_id):
+        if self._conversations.pop(conversation_id, None) is None:
+            return
+        self._store.delete(conversation_id)
+        if conversation_id == self._current_id:
+            recent = self.conversations
+            self._current_id = recent[0].id if recent else None
+            if self._current_id is None:
+                self.new_conversation()
+                return
+        self._publish()
+
+    def _save(self, conversation):
+        if conversation.entries and conversation.id in self._conversations:
+            self._store.save(conversation)
 
     def process_prompt(self, prompt=None):
         if self.llm_client is None:
@@ -162,19 +237,31 @@ class ChatLogic:
         self._set(self.is_recording_name, False)
 
         if msg == "clear":
-            self._set(self.history_name, [])
-            self._set(self.prompt_name, "")
+            self.new_conversation()
             return
 
-        self.add_message(ProgressType.REQUEST, msg)
-        asynchronous.create_task(self.llm_client.process_prompt(msg))
+        conversation = self.current
+        conversation.title_from(msg)
+        conversation.busy = True
+        self.add_message(ProgressType.REQUEST, msg, conversation)
+        asynchronous.create_task(self._answer(conversation, msg))
+
+    async def _answer(self, conversation, msg):
+        try:
+            await self.llm_client.process_prompt(
+                msg,
+                messages=conversation.messages,
+                progress=partial(self.add_message, conversation=conversation),
+            )
+        finally:
+            conversation.busy = False
+            self._save(conversation)
+            self._publish()
 
     def on_error(self, msg):
         self._set(self.prompt_name, msg)
 
-    def on_end(self):
-        # print("on speech end")
-        ...
+    def on_end(self): ...
 
     def _start_args(self):
         return (
@@ -183,25 +270,26 @@ class ChatLogic:
             self.server.trigger_name(self.on_end),
         )
 
-    def add_message(self, msg_type, msg):
+    def add_message(self, msg_type, msg, conversation=None):
+        """Show a message in a conversation, the current one by default."""
         if msg_type not in self._active_msg_types:
             return
-
-        self._set(
-            self.history_name,
-            [
-                *self.history,
-                {
-                    "text": msg,
-                    **(
-                        {"html": markdown_to_html(msg)}
-                        if msg_type == ProgressType.LLM_RESPONSE
-                        else {}
-                    ),
-                    **msg_type.style,
-                },
-            ],
+        conversation = conversation or self.current
+        conversation.entries.append(
+            {
+                "text": msg,
+                **(
+                    {"html": markdown_to_html(msg)}
+                    if msg_type == ProgressType.LLM_RESPONSE
+                    else {}
+                ),
+                **msg_type.style,
+            }
         )
+        conversation.updated = time.time()
+        if conversation.id != self._current_id:
+            conversation.unseen = True
+        self._publish()
 
     def _on_recording_change(self, **_):
         if self.is_recording:
@@ -212,9 +300,14 @@ class ChatLogic:
 
 class VueChat(ChatLogic, v3.VCard):
     def __init__(
-        self, enabled_message_types=None, llm_client=None, app_name="default", **kwargs
+        self,
+        enabled_message_types=None,
+        llm_client=None,
+        app_name="default",
+        conversations_dir=None,
+        **kwargs,
     ):
-        self._setup_chat(enabled_message_types, llm_client, app_name)
+        self._setup_chat(enabled_message_types, llm_client, app_name, conversations_dir)
 
         kwargs.setdefault("variant", "outlined")
         kwargs.setdefault("classes", "bg-white")
@@ -251,42 +344,90 @@ class VueChat(ChatLogic, v3.VCard):
                             v_tooltip="'Show replay buttons'",
                             click=f"{self.can_reexecute_name} = !{self.can_reexecute_name}",
                         )
-                        with v3.VMenu():
+                        with v3.VMenu(
+                            v_model=(self._name("menu"), False),
+                            close_on_content_click=False,
+                        ):
                             with v3.Template(v_slot_activator="{ props }"):
                                 v3.VIconBtn(
-                                    icon="mdi-head-sync-outline",
-                                    v_tooltip="'Saved chats'",
+                                    icon="mdi-forum-outline",
+                                    v_tooltip="'Conversations'",
                                     v_bind="props",
                                 )
-                            with v3.VList(density="compact"):
+                            with v3.VList(density="compact", width=380, max_height=440):
                                 with v3.VListItem(
-                                    v_for=f"content, key in {self.previous_chats_name}",
-                                    key="key",
+                                    v_for=f"c in {self.conversations_name}",
+                                    key="c.id",
+                                    active=(f"c.id === {self.current_name}",),
                                 ):
+                                    with v3.Template(v_slot_prepend=True):
+                                        v3.VProgressCircular(
+                                            v_if="c.busy",
+                                            indeterminate=True,
+                                            size=16,
+                                            width=2,
+                                            classes="mr-3",
+                                        )
+                                        v3.VBadge(
+                                            v_else_if="c.unseen",
+                                            dot=True,
+                                            inline=True,
+                                            color="primary",
+                                            classes="mr-3",
+                                        )
+                                    v3.VTextField(
+                                        v_if=f"{self._name('editing')} === c.id",
+                                        v_model=(self._name("rename"),),
+                                        density="compact",
+                                        hide_details=True,
+                                        autofocus=True,
+                                        v_on_keydown_enter=(
+                                            self.rename_conversation,
+                                            f"[c.id, {self._name('rename')}]",
+                                        ),
+                                        blur=f"{self._name('editing')} = null",
+                                    )
                                     v3.VListItemTitle(
-                                        "{{ key }}",
-                                        click=(self.load_chat_from_history, "[key]"),
+                                        "{{ c.title }}",
+                                        v_else=True,
+                                        style="cursor: pointer",
+                                        click=(self.select_conversation, "[c.id]"),
+                                    )
+                                    v3.VListItemSubtitle(
+                                        "{{ c.busy ? 'Answering...' : c.updated_text }}"
                                     )
                                     with v3.Template(v_slot_append=True):
                                         v3.VIconBtn(
+                                            icon=(
+                                                "c.pinned ? 'mdi-pin' : 'mdi-pin-outline'",
+                                            ),
+                                            v_tooltip="c.pinned ? 'Unpin' : 'Pin'",
+                                            size="small",
+                                            click=(
+                                                self.pin_conversation,
+                                                "[c.id, !c.pinned]",
+                                            ),
+                                        )
+                                        v3.VIconBtn(
+                                            icon="mdi-pencil-outline",
+                                            v_tooltip="'Rename'",
+                                            size="small",
+                                            click=(
+                                                f"{self._name('editing')} = c.id;"
+                                                f" {self._name('rename')} = c.title"
+                                            ),
+                                        )
+                                        v3.VIconBtn(
                                             icon="mdi-delete-forever-outline",
                                             v_tooltip="'Delete'",
-                                            classes="ml-4",
-                                            click=(
-                                                self.remove_chat_from_history,
-                                                "[key]",
-                                            ),
+                                            size="small",
+                                            click=(self.delete_conversation, "[c.id]"),
                                         )
 
                         v3.VIconBtn(
-                            icon="mdi-content-save-outline",
-                            v_tooltip="'Save chat'",
-                            click=self.save,
-                        )
-                        v3.VIconBtn(
-                            icon="mdi-trash-can-outline",
-                            v_tooltip="'Clear chat'",
-                            click=f"{self.history_name} = []",
+                            icon="mdi-chat-plus-outline",
+                            v_tooltip="'New conversation'",
+                            click=self.new_conversation,
                         )
                         v3.VIconBtn(
                             icon="mdi-close",
@@ -371,9 +512,10 @@ class ReactChat(ChatLogic, AbstractElement):
         llm_client=None,
         app_name="default",
         title="Interactive chat",
+        conversations_dir=None,
         **kwargs,
     ):
-        self._setup_chat(enabled_message_types, llm_client, app_name)
+        self._setup_chat(enabled_message_types, llm_client, app_name, conversations_dir)
         super().__init__("trame-llm-chat", **kwargs)
         if self.server:
             self.server.enable_module(module)
@@ -389,7 +531,8 @@ class ReactChat(ChatLogic, AbstractElement):
             "prompt",
             "collapsed",
             ("can_reexecute", "canReexecute"),
-            ("previous_chats", "previousChats"),
+            "conversations",
+            "current",
             ("is_recording", "isRecording"),
             ("speech_allowed", "speechAllowed"),
         ]
@@ -400,10 +543,11 @@ class ReactChat(ChatLogic, AbstractElement):
             ("on_collapsed_change", "onCollapsedChange"),
             ("on_can_reexecute_change", "onCanReexecuteChange"),
             ("on_recording_change", "onRecordingChange"),
-            ("on_save", "onSave"),
-            ("on_clear", "onClear"),
-            ("on_load_chat", "onLoadChat"),
-            ("on_remove_chat", "onRemoveChat"),
+            ("on_new_conversation", "onNewConversation"),
+            ("on_select_conversation", "onSelectConversation"),
+            ("on_rename_conversation", "onRenameConversation"),
+            ("on_pin_conversation", "onPinConversation"),
+            ("on_delete_conversation", "onDeleteConversation"),
         ]
 
         self.title = title
@@ -411,7 +555,8 @@ class ReactChat(ChatLogic, AbstractElement):
         self.prompt = react.Bind(self.prompt_name)
         self.collapsed = react.Bind(self.collapse_name)
         self.can_reexecute = react.Bind(self.can_reexecute_name)
-        self.previous_chats = react.Bind(self.previous_chats_name)
+        self.conversations = react.Bind(self.conversations_name)
+        self.current = react.Bind(self.current_name)
         self.is_recording = react.Bind(self.is_recording_name)
         self.speech_allowed = react.Bind("trame_speech_allowed")
 
@@ -423,10 +568,19 @@ class ReactChat(ChatLogic, AbstractElement):
             f"{self.can_reexecute_name} = $event"
         )
         self.on_recording_change = react.Callback(f"{self.is_recording_name} = $event")
-        self.on_save = react.Callback(self.save)
-        self.on_clear = react.Callback(f"{self.history_name} = []")
-        self.on_load_chat = react.Callback(self.load_chat_from_history, "[$event]")
-        self.on_remove_chat = react.Callback(self.remove_chat_from_history, "[$event]")
+        self.on_new_conversation = react.Callback(self.new_conversation)
+        self.on_select_conversation = react.Callback(
+            self.select_conversation, "[$event]"
+        )
+        self.on_rename_conversation = react.Callback(
+            self.rename_conversation, "[$event.id, $event.title]"
+        )
+        self.on_pin_conversation = react.Callback(
+            self.pin_conversation, "[$event.id, $event.pinned]"
+        )
+        self.on_delete_conversation = react.Callback(
+            self.delete_conversation, "[$event]"
+        )
 
 
 def _client_type(kwargs):

@@ -73,6 +73,18 @@ base_url=...)`` switches provider or model and keeps the conversation, and
 ``llm.ModelPicker(llm_client=...)`` gives users a form for it. The picker never
 sends API keys to the browser; it only shows whether a key is set.
 
+Conversations
+----------------------------------------
+
+The chat panel keeps several conversations, each with its own model history,
+and saves each one after every turn as a JSON file in
+``~/.trame-llm/conversations/<app_name>``. Pass ``conversations_dir`` to save
+them elsewhere, or ``conversations_dir=False`` to keep them in memory. The list
+in the panel switches, renames, pins and deletes conversations. A reply always
+lands in the conversation that asked for it, even if the user has switched to
+another one meanwhile. Apps driving the client directly can do the same with
+``llm_client.process_prompt(prompt, messages=..., progress=...)``.
+
 MCP servers
 ----------------------------------------
 

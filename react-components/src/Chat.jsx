@@ -5,21 +5,23 @@ import {
   mdiAccountRemove,
   mdiAlert,
   mdiBrain,
+  mdiChatPlusOutline,
   mdiChatProcessingOutline,
   mdiChatQuestionOutline,
   mdiCheck,
   mdiClose,
   mdiCog,
-  mdiContentSaveOutline,
   mdiDeleteForeverOutline,
   mdiFlagCheckered,
+  mdiForumOutline,
   mdiHammer,
-  mdiHeadSyncOutline,
   mdiMicrophone,
+  mdiPencilOutline,
+  mdiPin,
+  mdiPinOutline,
   mdiPlay,
   mdiRefreshAuto,
   mdiSourceBranch,
-  mdiTrashCanOutline,
 } from "@mdi/js";
 
 const ICONS = {
@@ -90,13 +92,67 @@ function Message({ entry, canReplay, onReplay }) {
   );
 }
 
+function ConversationMenu({ conversations, current, onSelect, onRename, onPin, onDelete }) {
+  const [editing, setEditing] = useState(null);
+  const [text, setText] = useState("");
+  const rename = (id) => {
+    onRename?.({ id, title: text });
+    setEditing(null);
+  };
+
+  return (
+    <div className="tlc-menu tlc-menu--conversations">
+      {conversations.length === 0 ? <div className="tlc-menu-empty">No conversations yet</div> : null}
+      {conversations.map((c) => (
+        <div key={c.id} className={`tlc-conv${c.id === current ? " tlc-conv--current" : ""}`}>
+          <div className="tlc-conv-text" onClick={() => (editing === c.id ? null : onSelect(c.id))}>
+            {editing === c.id ? (
+              <input
+                autoFocus
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") rename(c.id);
+                  if (e.key === "Escape") setEditing(null);
+                }}
+                onBlur={() => setEditing(null)}
+              />
+            ) : (
+              <div className="tlc-conv-title">
+                {c.unseen ? <span className="tlc-conv-dot" /> : null}
+                {c.title}
+              </div>
+            )}
+            <div className="tlc-conv-meta">{c.busy ? "Answering..." : c.updated_text}</div>
+          </div>
+          <IconButton
+            path={c.pinned ? mdiPin : mdiPinOutline}
+            title={c.pinned ? "Unpin" : "Pin"}
+            onClick={() => onPin?.({ id: c.id, pinned: !c.pinned })}
+          />
+          <IconButton
+            path={mdiPencilOutline}
+            title="Rename"
+            onClick={() => {
+              setEditing(c.id);
+              setText(c.title);
+            }}
+          />
+          <IconButton path={mdiDeleteForeverOutline} title="Delete" onClick={() => onDelete?.(c.id)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function Chat({
   title = "Interactive chat",
   history = [],
   prompt = "",
   collapsed = true,
   canReexecute = false,
-  previousChats = {},
+  conversations = [],
+  current = null,
   isRecording = false,
   speechAllowed = false,
   style,
@@ -107,14 +163,15 @@ export default function Chat({
   onCollapsedChange,
   onCanReexecuteChange,
   onRecordingChange,
-  onSave,
-  onClear,
-  onLoadChat,
-  onRemoveChat,
+  onNewConversation,
+  onSelectConversation,
+  onRenameConversation,
+  onPinConversation,
+  onDeleteConversation,
 }) {
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: "end" });
@@ -136,7 +193,6 @@ export default function Chat({
     );
   }
 
-  const chats = Object.keys(previousChats ?? {});
   const submit = () => {
     if (prompt?.trim()) onSubmit?.(prompt);
   };
@@ -153,36 +209,26 @@ export default function Chat({
         />
         <div className="tlc-menu-anchor">
           <IconButton
-            path={mdiHeadSyncOutline}
-            title="Saved chats"
-            active={historyOpen}
-            onClick={() => setHistoryOpen(!historyOpen)}
+            path={mdiForumOutline}
+            title="Conversations"
+            active={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}
           />
-          {historyOpen ? (
-            <div className="tlc-menu">
-              {chats.length === 0 ? <div className="tlc-menu-empty">No saved chats</div> : null}
-              {chats.map((name) => (
-                <div key={name} className="tlc-menu-item">
-                  <span
-                    onClick={() => {
-                      setHistoryOpen(false);
-                      onLoadChat?.(name);
-                    }}
-                  >
-                    {name}
-                  </span>
-                  <IconButton
-                    path={mdiDeleteForeverOutline}
-                    title="Delete"
-                    onClick={() => onRemoveChat?.(name)}
-                  />
-                </div>
-              ))}
-            </div>
+          {menuOpen ? (
+            <ConversationMenu
+              conversations={conversations}
+              current={current}
+              onSelect={(id) => {
+                setMenuOpen(false);
+                onSelectConversation?.(id);
+              }}
+              onRename={onRenameConversation}
+              onPin={onPinConversation}
+              onDelete={onDeleteConversation}
+            />
           ) : null}
         </div>
-        <IconButton path={mdiContentSaveOutline} title="Save chat" onClick={() => onSave?.()} />
-        <IconButton path={mdiTrashCanOutline} title="Clear chat" onClick={() => onClear?.()} />
+        <IconButton path={mdiChatPlusOutline} title="New conversation" onClick={() => onNewConversation?.()} />
         <IconButton path={mdiClose} title="Close" onClick={() => onCollapsedChange?.(true)} />
       </div>
 
