@@ -73,6 +73,22 @@ base_url=...)`` switches provider or model and keeps the conversation, and
 ``llm.ModelPicker(llm_client=...)`` gives users a form for it. The picker never
 sends API keys to the browser; it only shows whether a key is set.
 
+MCP servers
+----------------------------------------
+
+An app gives the model tools by registering MCP servers. A controller object
+with an ``mcp`` property runs in the app's own process; a running server is
+reached by URL (streamable HTTP, or SSE for URLs ending in ``/sse``):
+
+.. code-block:: python
+
+    llm_client.register_mcp(controller)
+    await llm_client.add_mcp_server("http://localhost:8765/mcp")
+    llm_client.set_tool_enabled("multiply", False)
+
+``llm.McpServers(llm_client=...)`` lets users do the same: add a server by URL,
+reconnect or remove it, and turn its tools on or off.
+
 Message colors
 ----------------------------------------
 
@@ -102,7 +118,9 @@ with the Vue or the React client:
 From a source checkout, build the React components first with
 ``npm ci && npm run build`` in ``react-components``.
 
-``examples/cone/app.py`` drives a VTK cone through an MCP server.
+``examples/widgets/mcp_server.py`` is a small MCP server to add by URL
+(``http://localhost:8765/mcp``). ``examples/cone/app.py`` drives a VTK cone
+through an MCP server.
 The ParaView MCP server lives in paraview-trame-components (``ptc.mcp``).
 
 Development setup

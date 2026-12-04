@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -157,6 +158,20 @@ class LLMConfig:
         }
 
 
+@dataclass
+class McpServer:
+    """An MCP server the client talks to: one registered in the app's own
+    process, or a running server reached by URL."""
+
+    name: str
+    target: object
+    url: str | None = None
+    instructions: str = ""
+    tools: list = field(default_factory=list)
+    resources: list = field(default_factory=list)
+    error: str | None = None
+
+
 class LLMClient:
     """LLM client using chat.completions — compatible with Ollama, LM Studio, and OpenAI."""
 
@@ -182,23 +197,25 @@ class LLMClient:
         self.connection_error = None
         self._available_tools = []
         self._available_resources = []
-        self._mcps = []
+        self._servers = []
+        self.disabled_tools = set()
         self._tool_name_2_mcp = {}
         self._resource_uri_2_mcp = {}
         self.config = LLMConfig()
         self._progress_handler = None
         self.is_initialized = False
+        self._initializing = None
         self._max_iteractions = max_iteractions
         self._messages = []  # conversation history for chat.completions
         self.usage = UsageTracker(cost_model)
         self.system_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
-        self._mcp_instructions = []
         self.history_full_turns = history_full_turns
         self.history_tool_result_chars = history_tool_result_chars
 
     def system_message(self) -> str:
         """The system prompt followed by the instructions of each registered MCP."""
-        return "\n\n".join([self.system_prompt, *self._mcp_instructions])
+        instructions = [s.instructions for s in self._servers if s.instructions]
+        return "\n\n".join([self.system_prompt, *instructions])
 
     @property
     def max_iteractions(self):
@@ -223,17 +240,77 @@ class LLMClient:
     def register_mcp(self, controller):
         config = dict(controller.mcp)
         resources = config.pop("resources", {})
-        if instructions := (config.get("instructions") or "").strip():
-            self._mcp_instructions.append(instructions)
         mcp = FastMCP(**config)
         if resources:
             for k, v in resources.items():
                 mcp.resource(k)(v)
-        self._mcps.append(mcp)
+        self._servers.append(
+            McpServer(
+                name=self._unique_name(mcp.name),
+                target=mcp,
+                instructions=(config.get("instructions") or "").strip(),
+            )
+        )
+
+    async def add_mcp_server(self, url: str, name: str | None = None) -> McpServer:
+        """Connect to a running MCP server by URL (streamable HTTP, or SSE for
+        URLs ending in /sse) and make its tools available."""
+        url = url.strip()
+        server = next((s for s in self._servers if s.url == url), None)
+        if server is None:
+            server = McpServer(name=self._unique_name(name or url), target=url, url=url)
+            self._servers.append(server)
+        await self._discover_server(server, rename=name is None)
+        self._index_tools()
+        return server
+
+    def remove_mcp_server(self, name: str):
+        self._servers = [s for s in self._servers if s.name != name]
+        self._index_tools()
+
+    def set_tool_enabled(self, tool_name: str, enabled: bool):
+        if enabled:
+            self.disabled_tools.discard(tool_name)
+        else:
+            self.disabled_tools.add(tool_name)
+
+    @property
+    def mcp_servers(self):
+        return list(self._servers)
+
+    def mcp_info(self) -> list[dict]:
+        """The servers and their tools, for a UI."""
+        return [
+            {
+                "name": s.name,
+                "url": s.url,
+                "error": s.error,
+                "tools": [
+                    {
+                        "name": t.name,
+                        "description": (t.description or "").strip().split("\n")[0],
+                        "enabled": t.name not in self.disabled_tools,
+                    }
+                    for t in s.tools
+                ],
+            }
+            for s in self._servers
+        ]
+
+    def _unique_name(self, name):
+        taken = {s.name for s in self._servers}
+        candidate, i = name, 2
+        while candidate in taken:
+            candidate, i = f"{name} ({i})", i + 1
+        return candidate
 
     @property
     def tools(self):
-        return self._available_tools
+        return [
+            t
+            for t in self._available_tools
+            if t["function"]["name"] not in self.disabled_tools
+        ]
 
     @property
     def resources(self):
@@ -264,12 +341,17 @@ class LLMClient:
             return f"Error reading resource {uri}: {e!s}"
 
     async def initialize(self, **_):
-        if self.is_initialized:
-            return
-        self.is_initialized = True
+        """Load the configuration and discover MCP tools once; concurrent
+        callers all wait for the same run."""
+        if self._initializing is None:
+            self._initializing = asyncio.ensure_future(self._initialize())
+        await self._initializing
+
+    async def _initialize(self):
         self.config.load()
         self._connect()
         await self._discover_mcp_tools()
+        self.is_initialized = True
 
     def _connect(self):
         """Create the API client for the current provider. A provider that is
@@ -340,28 +422,42 @@ class LLMClient:
         return models or [config.default_model]
 
     async def _discover_mcp_tools(self):
-        available_tools = []
-        available_resources = []
-        try:
-            for mcp in self._mcps:
-                async with Client(mcp) as client:
-                    tools_result = await client.list_tools()
-                    available_tools.extend(tools_result)
-                    for tool in tools_result:
-                        self._tool_name_2_mcp[tool.name] = mcp
-                    resources_result = await client.list_resources()
-                    for resource in resources_result:
-                        available_resources.append(resource)
-                        self._resource_uri_2_mcp[str(resource.uri)] = mcp
-        except Exception:
-            logger.exception("MCP tool discovery failed")
-            available_tools = []
+        for server in self._servers:
+            await self._discover_server(server)
+        self._index_tools()
 
-        logger.info(
-            "%d tools and %d resources discovered",
-            len(available_tools),
-            len(available_resources),
-        )
+    async def _discover_server(self, server: McpServer, rename: bool = False):
+        server.error = None
+        try:
+            async with Client(server.target) as client:
+                server.tools = await client.list_tools()
+                try:
+                    server.resources = await client.list_resources()
+                except Exception:
+                    server.resources = []
+                if server.url:
+                    init = client.initialize_result
+                    server.instructions = (init.instructions or "").strip()
+                    if rename and init.serverInfo and init.serverInfo.name:
+                        server.name = self._unique_name(init.serverInfo.name)
+        except Exception as e:
+            logger.warning("MCP server %s: %s", server.name, e)
+            server.tools, server.resources = [], []
+            server.error = str(e) or type(e).__name__
+
+    def _index_tools(self):
+        self._tool_name_2_mcp = {}
+        self._resource_uri_2_mcp = {}
+        tools, resources = [], []
+        for server in self._servers:
+            for tool in server.tools:
+                self._tool_name_2_mcp[tool.name] = server.target
+                tools.append(tool)
+            for resource in server.resources:
+                self._resource_uri_2_mcp[str(resource.uri)] = server.target
+                resources.append(resource)
+
+        logger.info("%d tools and %d resources discovered", len(tools), len(resources))
 
         # chat.completions tool format: nested under "function" key
         self._available_tools = [
@@ -373,7 +469,7 @@ class LLMClient:
                     "parameters": tool.inputSchema,
                 },
             }
-            for tool in available_tools
+            for tool in tools
         ]
         self._available_resources = [
             {
@@ -381,7 +477,7 @@ class LLMClient:
                 "name": resource.name,
                 "description": resource.description,
             }
-            for resource in available_resources
+            for resource in resources
         ]
 
     async def call_mcp_tool(self, tool_name, arguments):
@@ -469,9 +565,9 @@ class LLMClient:
 
             # Build or extend message history for conversation continuity
             if not self._messages:
-                self._messages.append(
-                    {"role": "system", "content": self.system_message()}
-                )
+                self._messages.append({"role": "system", "content": ""})
+            if self._messages[0]["role"] == "system":
+                self._messages[0]["content"] = self.system_message()
             self._messages.append({"role": "user", "content": user_message})
             if self.history_full_turns is not None:
                 compact_tool_results(
