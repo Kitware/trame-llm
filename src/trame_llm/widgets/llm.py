@@ -17,7 +17,7 @@ try:
 except ImportError:
 
     class _NeedsVuetify:
-        def __init__(self, *args, **kwargs):
+        def __init__(self, *_args, **_kwargs):
             msg = "The Vue widgets need trame-vuetify: pip install 'trame-llm[vue]'"
             raise ImportError(msg)
 
