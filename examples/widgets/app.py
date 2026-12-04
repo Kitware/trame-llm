@@ -1,6 +1,6 @@
 """The trame-llm chat panel with a sample conversation, in Vue or React.
 
-    python app.py            # Vue (vuetify3)
+    python app.py            # Vue (Vuetify 4)
     python app.py --react    # React
 
 The sample shows each message style, and the history menu lists two saved
@@ -11,7 +11,6 @@ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_BASEURL.
 import sys
 
 from trame.app import TrameApp
-from trame.ui import mui, vuetify3
 from trame.widgets import client, html, llm
 from trame_llm.core import LLMClient, ProgressType
 
@@ -62,10 +61,26 @@ SAVED_CHATS = {
 }
 
 
-LAYOUTS = {
-    "vue3": vuetify3.SinglePageLayout,
-    "react": mui.SinglePageLayout,
-}
+def single_page_layout(server, title):
+    """An app bar with the title over the main area: trame's MUI
+    SinglePageLayout for React, and the same built on VAppLayout for Vue,
+    since trame-vuetify has no Vuetify 4 SinglePageLayout yet."""
+    if server.client_type == "react":
+        from trame.ui.mui import SinglePageLayout
+
+        layout = SinglePageLayout(server)
+        layout.title.set_text(title)
+        return layout
+
+    from trame.ui.vuetify4 import VAppLayout
+    from trame.widgets import vuetify4 as v4
+
+    layout = VAppLayout(server)
+    with layout:
+        with v4.VAppBar(elevation=2) as layout.toolbar:
+            v4.VAppBarTitle(title)
+        layout.content = v4.VMain(style="height: 100vh")
+    return layout
 
 
 class WidgetsApp(TrameApp):
@@ -90,9 +105,7 @@ class WidgetsApp(TrameApp):
         self.state[self.chat.previous_chats_name] = saved
 
     def _build_ui(self):
-        layout = LAYOUTS[self.server.client_type]
-        with layout(self.server) as self.ui:
-            self.ui.title.set_text("trame-llm widgets")
+        with single_page_layout(self.server, "trame-llm widgets") as self.ui:
             client.Style(
                 ".chat-area { position: relative; height: 100%; }.spacer { flex: 1; }"
             )

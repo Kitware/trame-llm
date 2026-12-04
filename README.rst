@@ -11,11 +11,12 @@ This library is OpenSource and follow the Apache Software License
 Installation
 ----------------------------------------
 
-Install the application/library
+Install the library with the extra for your client:
 
 .. code-block:: console
 
-    pip install trame-llm
+    pip install "trame-llm[vue]"     # Vue apps (Vuetify)
+    pip install "trame-llm[react]"   # React apps (MUI)
 
 
 Configuration
