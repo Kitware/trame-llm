@@ -2,30 +2,30 @@ import time
 from datetime import datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 from trame_client.widgets.core import HTML_CTX, AbstractElement
 from trame_common.exec import asynchronous
-from trame_vuetify.module import v3_lab
 
 from trame.widgets import client, html, react
-from trame.widgets import vuetify3 as v3
 from trame_llm.conversations import Conversation, ConversationStore
 from trame_llm.core import ProgressType
 from trame_llm.render import markdown_to_html
 
 from .. import module
 
-__all__ = [
-    "Chat",
-    "McpServers",
-    "ModelPicker",
-    "ReactChat",
-    "ReactMcpServers",
-    "ReactModelPicker",
-    "VueChat",
-    "VueMcpServers",
-    "VueModelPicker",
-]
+try:
+    from trame.widgets import vuetify4 as v4
+except ImportError:
+
+    class _NeedsVuetify:
+        def __init__(self, *_args, **_kwargs):
+            msg = "The Vue widgets need trame-vuetify: pip install 'trame-llm[vue]'"
+            raise ImportError(msg)
+
+    v4 = SimpleNamespace(VCard=_NeedsVuetify, VMenu=_NeedsVuetify)
+
+__all__ = ["Chat", "McpServers", "ModelPicker"]
 
 BOTTOM_RIGHT = "`z-index:1000;position:absolute;bottom:1rem;right:1rem;${{ {} ? '':'width: 33vw;height:calc(100% - 2rem);'}}`"
 
@@ -304,7 +304,7 @@ class ChatLogic:
             self.server.js_call("speech_recognition", "stop")
 
 
-class VueChat(ChatLogic, v3.VCard):
+class VueChat(ChatLogic, v4.VCard):
     def __init__(
         self,
         enabled_message_types=None,
@@ -322,7 +322,6 @@ class VueChat(ChatLogic, v3.VCard):
 
         super().__init__(**kwargs)
         if self.server:
-            self.server.enable_module(v3_lab)
             self.server.enable_module(module)
 
         self._setup_state()
@@ -333,55 +332,55 @@ class VueChat(ChatLogic, v3.VCard):
                 change=f"utils.get('document').querySelector('#{self.bottom_id}').scrollIntoView()",
             )
 
-            v3.VIconBtn(
+            v4.VIconBtn(
                 v_if=(self.collapse_name, True),
                 icon="mdi-chat-processing-outline",
                 v_tooltip="'Open chat'",
                 click=f"{self.collapse_name} = false",
             )
-            with v3.Template(v_else=True):
-                with v3.VCardTitle():
-                    with v3.VRow(dense=True, classes="align-center") as line:
+            with v4.Template(v_else=True):
+                with v4.VCardTitle():
+                    with v4.VRow(dense=True, classes="align-center") as line:
                         line.add_child("Interactive chat")
-                        v3.VSpacer()
+                        v4.VSpacer()
 
-                        v3.VIconBtn(
+                        v4.VIconBtn(
                             icon="mdi-account-question",
                             v_tooltip="'Show replay buttons'",
                             click=f"{self.can_reexecute_name} = !{self.can_reexecute_name}",
                         )
-                        with v3.VMenu(
+                        with v4.VMenu(
                             v_model=(self._name("menu"), False),
                             close_on_content_click=False,
                         ):
-                            with v3.Template(v_slot_activator="{ props }"):
-                                v3.VIconBtn(
+                            with v4.Template(v_slot_activator="{ props }"):
+                                v4.VIconBtn(
                                     icon="mdi-forum-outline",
                                     v_tooltip="'Conversations'",
                                     v_bind="props",
                                 )
-                            with v3.VList(density="compact", width=380, max_height=440):
-                                with v3.VListItem(
+                            with v4.VList(density="compact", width=380, max_height=440):
+                                with v4.VListItem(
                                     v_for=f"c in {self.conversations_name}",
                                     key="c.id",
                                     active=(f"c.id === {self.current_name}",),
                                 ):
-                                    with v3.Template(v_slot_prepend=True):
-                                        v3.VProgressCircular(
+                                    with v4.Template(v_slot_prepend=True):
+                                        v4.VProgressCircular(
                                             v_if="c.busy",
                                             indeterminate=True,
                                             size=16,
                                             width=2,
                                             classes="mr-3",
                                         )
-                                        v3.VBadge(
+                                        v4.VBadge(
                                             v_else_if="c.unseen",
                                             dot=True,
                                             inline=True,
                                             color="primary",
                                             classes="mr-3",
                                         )
-                                    v3.VTextField(
+                                    v4.VTextField(
                                         v_if=f"{self._name('editing')} === c.id",
                                         v_model=(self._name("rename"),),
                                         density="compact",
@@ -393,17 +392,17 @@ class VueChat(ChatLogic, v3.VCard):
                                         ),
                                         blur=f"{self._name('editing')} = null",
                                     )
-                                    v3.VListItemTitle(
+                                    v4.VListItemTitle(
                                         "{{ c.title }}",
                                         v_else=True,
                                         style="cursor: pointer",
                                         click=(self.select_conversation, "[c.id]"),
                                     )
-                                    v3.VListItemSubtitle(
+                                    v4.VListItemSubtitle(
                                         "{{ c.busy ? 'Answering...' : c.updated_text }}"
                                     )
-                                    with v3.Template(v_slot_append=True):
-                                        v3.VIconBtn(
+                                    with v4.Template(v_slot_append=True):
+                                        v4.VIconBtn(
                                             icon=(
                                                 "c.pinned ? 'mdi-pin' : 'mdi-pin-outline'",
                                             ),
@@ -414,7 +413,7 @@ class VueChat(ChatLogic, v3.VCard):
                                                 "[c.id, !c.pinned]",
                                             ),
                                         )
-                                        v3.VIconBtn(
+                                        v4.VIconBtn(
                                             icon="mdi-pencil-outline",
                                             v_tooltip="'Rename'",
                                             size="small",
@@ -423,31 +422,31 @@ class VueChat(ChatLogic, v3.VCard):
                                                 f" {self._name('rename')} = c.title"
                                             ),
                                         )
-                                        v3.VIconBtn(
+                                        v4.VIconBtn(
                                             icon="mdi-delete-forever-outline",
                                             v_tooltip="'Delete'",
                                             size="small",
                                             click=(self.delete_conversation, "[c.id]"),
                                         )
 
-                        v3.VIconBtn(
+                        v4.VIconBtn(
                             icon="mdi-chat-plus-outline",
                             v_tooltip="'New conversation'",
                             click=self.new_conversation,
                         )
-                        v3.VIconBtn(
+                        v4.VIconBtn(
                             icon="mdi-close",
                             v_tooltip="'Close'",
                             click=f"{self.collapse_name} = true",
                         )
-                        v3.VDivider()
-                with v3.VCardText(
+                        v4.VDivider()
+                with v4.VCardText(
                     style="overflow-y:auto;max-height: calc(100% - 6.5rem);",
                     classes="pb-0",
                     v_show=f"{self.history_name}.length",
                 ):
-                    v3.VSpacer()
-                    with v3.VAlert(
+                    v4.VSpacer()
+                    with v4.VAlert(
                         v_for=f"entry, idx in {self.history_name}",
                         key="idx",
                         icon=("entry.icon",),
@@ -462,11 +461,11 @@ class VueChat(ChatLogic, v3.VCard):
                             v_html="entry.html",
                             classes="trame-llm-markdown",
                         )
-                        with v3.Template(
+                        with v4.Template(
                             v_slot_append=True,
                             v_if=f"{self.can_reexecute_name} && entry.can_replay",
                         ):
-                            v3.VIconBtn(
+                            v4.VIconBtn(
                                 icon="mdi-play",
                                 v_tooltip="'Replay'",
                                 density="compact",
@@ -476,8 +475,8 @@ class VueChat(ChatLogic, v3.VCard):
                             )
 
                     html.Div(id=self.bottom_id)
-                with v3.VCardActions():
-                    with v3.VTextField(
+                with v4.VCardActions():
+                    with v4.VTextField(
                         autofocus=True,
                         v_model=(self.prompt_name, ""),
                         variant="outlined",
@@ -489,8 +488,8 @@ class VueChat(ChatLogic, v3.VCard):
                             f"{self.is_recording_name} ? '🎤 Recording...' : `Type your request ${{ trame_speech_allowed ? 'or click the mic': ''}}...`",
                         ),
                     ):
-                        with v3.Template(v_slot_prepend_inner=True):
-                            v3.VIconBtn(
+                        with v4.Template(v_slot_prepend_inner=True):
+                            v4.VIconBtn(
                                 v_if="trame_speech_allowed",
                                 icon="mdi-microphone",
                                 size="small",
@@ -500,8 +499,8 @@ class VueChat(ChatLogic, v3.VCard):
                                 v_tooltip=f"{self.is_recording_name} ? 'Stop recording' : 'Record'",
                                 click=f"{self.is_recording_name} = !{self.is_recording_name}",
                             )
-                        with v3.Template(v_slot_append_inner=True):
-                            v3.VIconBtn(
+                        with v4.Template(v_slot_append_inner=True):
+                            v4.VIconBtn(
                                 icon="mdi-chat-question-outline",
                                 size="small",
                                 v_tooltip="'Send'",
@@ -720,7 +719,7 @@ def _preferred_model(provider, models):
     return provider.default_model
 
 
-class VueModelPicker(ModelPickerLogic, v3.VMenu):
+class VueModelPicker(ModelPickerLogic, v4.VMenu):
     """Model picker for ``client_type="vue3"``: a chip that opens a form."""
 
     def __init__(self, llm_client=None, **kwargs):
@@ -736,8 +735,8 @@ class VueModelPicker(ModelPickerLogic, v3.VMenu):
         self._setup_picker()
 
         with self:
-            with v3.Template(v_slot_activator="{ props }"):
-                v3.VChip(
+            with v4.Template(v_slot_activator="{ props }"):
+                v4.VChip(
                     v_bind="props",
                     prepend_icon="mdi-brain",
                     text=(f"{n('info')}.label",),
@@ -745,9 +744,9 @@ class VueModelPicker(ModelPickerLogic, v3.VMenu):
                     variant="outlined",
                     v_tooltip=f"{n('info')}.error || {n('info')}.provider_name",
                 )
-            with v3.VCard(width=380, title="Model"):
-                with v3.VCardText(classes="d-flex flex-column ga-3"):
-                    v3.VSelect(
+            with v4.VCard(width=380, title="Model"):
+                with v4.VCardText(classes="d-flex flex-column ga-3"):
+                    v4.VSelect(
                         label="Provider",
                         v_model=(n("provider"),),
                         items=(f"{n('info')}.providers",),
@@ -756,21 +755,21 @@ class VueModelPicker(ModelPickerLogic, v3.VMenu):
                         density="compact",
                         hide_details=True,
                     )
-                    v3.VCombobox(
+                    v4.VCombobox(
                         label="Model",
                         v_model=(n("model"),),
                         items=(n("models"),),
                         density="compact",
                         hide_details=True,
                     )
-                    v3.VTextField(
+                    v4.VTextField(
                         v_if=f"{selected}?.local",
                         label="Base URL",
                         v_model=(n("base_url"),),
                         density="compact",
                         hide_details=True,
                     )
-                    v3.VTextField(
+                    v4.VTextField(
                         label="API key",
                         type="password",
                         autocomplete="off",
@@ -782,16 +781,16 @@ class VueModelPicker(ModelPickerLogic, v3.VMenu):
                         density="compact",
                         hide_details=True,
                     )
-                    v3.VAlert(
+                    v4.VAlert(
                         v_if=f"{n('info')}.error",
                         text=(f"{n('info')}.error",),
                         type="error",
                         density="compact",
                     )
-                with v3.VCardActions():
-                    v3.VSpacer()
-                    v3.VBtn("Cancel", click=f"{n('open')} = false")
-                    v3.VBtn("Apply", color="primary", click=self.apply)
+                with v4.VCardActions():
+                    v4.VSpacer()
+                    v4.VBtn("Cancel", click=f"{n('open')} = false")
+                    v4.VBtn("Apply", color="primary", click=self.apply)
 
 
 class ReactModelPicker(ModelPickerLogic, AbstractElement):
@@ -912,7 +911,7 @@ class McpServersLogic:
         self.refresh()
 
 
-class VueMcpServers(McpServersLogic, v3.VMenu):
+class VueMcpServers(McpServersLogic, v4.VMenu):
     """MCP servers panel for ``client_type="vue3"``: a button that opens the list."""
 
     def __init__(self, llm_client=None, **kwargs):
@@ -927,15 +926,15 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
         self._setup_panel()
 
         with self:
-            with v3.Template(v_slot_activator="{ props }"):
-                v3.VBtn(
+            with v4.Template(v_slot_activator="{ props }"):
+                v4.VBtn(
                     v_bind="props",
                     icon="mdi-tools",
                     variant="text",
                     v_tooltip="'MCP servers'",
                 )
-            with v3.VCard(width=440, title="MCP servers"):
-                with v3.VCardText(classes="d-flex flex-column ga-3"):
+            with v4.VCard(width=440, title="MCP servers"):
+                with v4.VCardText(classes="d-flex flex-column ga-3"):
                     html.Div(
                         "No servers yet",
                         v_if=f"!{n('servers')}.length",
@@ -951,7 +950,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                                     "{{ server.url || 'In this app' }}",
                                     classes="text-caption text-medium-emphasis",
                                 )
-                            v3.VBtn(
+                            v4.VBtn(
                                 v_if="server.url",
                                 icon="mdi-refresh",
                                 size="small",
@@ -959,7 +958,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                                 v_tooltip="'Reconnect'",
                                 click=(self.reconnect, "[server.name]"),
                             )
-                            v3.VBtn(
+                            v4.VBtn(
                                 v_if="server.url",
                                 icon="mdi-delete-outline",
                                 size="small",
@@ -967,14 +966,14 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                                 v_tooltip="'Remove'",
                                 click=(self.remove, "[server.name]"),
                             )
-                        v3.VAlert(
+                        v4.VAlert(
                             v_if="server.error",
                             text=("server.error",),
                             type="error",
                             density="compact",
                             classes="mt-1",
                         )
-                        v3.VCheckbox(
+                        v4.VCheckbox(
                             v_for="tool in server.tools",
                             key="tool.name",
                             label=("tool.name",),
@@ -985,7 +984,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                             hide_details=True,
                         )
                     with html.Div(classes="d-flex align-center ga-2"):
-                        v3.VTextField(
+                        v4.VTextField(
                             label="Server URL",
                             placeholder="e.g. http://localhost:8765/mcp",
                             persistent_placeholder=True,
@@ -994,7 +993,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                             hide_details=True,
                             v_on_keypress_enter=self.add,
                         )
-                        v3.VBtn(
+                        v4.VBtn(
                             "Add",
                             color="primary",
                             loading=(n("busy"),),
