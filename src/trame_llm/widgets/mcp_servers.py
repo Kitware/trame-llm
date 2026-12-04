@@ -158,7 +158,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                     with html.Div(classes="d-flex align-center ga-2"):
                         v3.VTextField(
                             label="Server URL",
-                            placeholder="http://localhost:8765/mcp",
+                            placeholder="e.g. http://localhost:8765/mcp",
                             persistent_placeholder=True,
                             v_model=(n("url"),),
                             density="compact",
@@ -169,6 +169,7 @@ class VueMcpServers(McpServersLogic, v3.VMenu):
                             "Add",
                             color="primary",
                             loading=(n("busy"),),
+                            disabled=(f"!{n('url')}",),
                             click=self.add,
                         )
 

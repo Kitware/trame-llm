@@ -53,12 +53,12 @@ export default function McpServers({
               <span>Server URL</span>
               <input
                 value={url}
-                placeholder="http://localhost:8765/mcp"
+                placeholder="e.g. http://localhost:8765/mcp"
                 onChange={(e) => onUrlChange?.(e.target.value)}
                 onKeyDown={(e) => (e.key === "Enter" ? onAdd?.() : null)}
               />
             </label>
-            <button type="button" className="tlm-btn tlm-btn--primary" disabled={busy} onClick={() => onAdd?.()}>
+            <button type="button" className="tlm-btn tlm-btn--primary" disabled={busy || !url.trim()} onClick={() => onAdd?.()}>
               {busy ? "Adding" : "Add"}
             </button>
           </div>
