@@ -187,3 +187,18 @@ def test_not_signed_in_gives_one_clear_error(monkeypatch):
     assert errors == [claude_code.NOT_SIGNED_IN]
     assert not any(t == ProgressType.LLM_RESPONSE for t, _ in heard)
     assert [m for m in messages if m["role"] != "system"] == []
+
+
+def test_login_command_runs_the_bundled_cli(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        claude_code.subprocess, "call", lambda cmd: calls.append(cmd) or 0
+    )
+
+    assert claude_code.main(["login"]) == 0
+    assert claude_code.main(["status"]) == 0
+    assert claude_code.main(["nope"]) == 2
+
+    assert calls[0][0].endswith("claude")
+    assert calls[0][1:] == ["auth", "login"]
+    assert calls[1][1:] == ["auth", "status"]

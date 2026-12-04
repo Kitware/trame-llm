@@ -110,19 +110,39 @@ Claude Code
 
 The ``claude-code`` provider runs each turn through Claude Code with the Claude
 login on the machine running the app, so people can use their Claude plan
-instead of an API key. Install the extra and sign in once on that machine:
+instead of an API key.
 
-.. code-block:: console
+Set it up on the machine that runs the app:
 
-    pip install "trame-llm[claude]"
-    claude      # then /login
+1. Install the extra. It brings the Agent SDK, which bundles Claude Code:
 
-Claude Code calls the app's MCP tools; its own tools (shell, files, web) are
-off and the user's Claude Code settings are not loaded. Each conversation
-resumes its Claude Code session. Choose it with ``LLM_PROVIDER=claude-code``
-or in the model picker. Since one login serves everyone using the app, it
-suits a local app or one process per user. Programmatic use of Claude Code
-draws on the plan's Agent SDK allowance; check Anthropic's current terms.
+   .. code-block:: console
+
+       pip install "trame-llm[claude]"
+
+2. Sign in with your Claude account. The command prints a link; over SSH, open
+   it in your local browser and paste the code back. ``status`` shows who is
+   signed in.
+
+   .. code-block:: console
+
+       python -m trame_llm.claude_code login
+       python -m trame_llm.claude_code status
+
+3. Start the app with ``LLM_PROVIDER=claude-code`` (and ``LLM_MODEL`` set to
+   ``sonnet``, ``opus`` or ``haiku``), or choose "Claude Code" in the model
+   picker.
+
+On a server where an interactive login is awkward,
+``python -m trame_llm.claude_code setup-token`` creates a long-lived token;
+give it to the app as ``CLAUDE_CODE_OAUTH_TOKEN``.
+
+Claude Code can only call the app's MCP tools: its own tools (shell, files,
+web) are off, the user's Claude Code settings are not loaded, and tools turned
+off in the MCP servers panel are denied. Each conversation resumes its Claude
+Code session. One login serves everyone using the app, so this suits a local
+app or one process per user. Programmatic use of Claude Code draws on the
+plan's Agent SDK allowance; check Anthropic's current terms.
 
 Message colors
 ----------------------------------------

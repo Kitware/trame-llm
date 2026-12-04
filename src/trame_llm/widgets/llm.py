@@ -845,7 +845,7 @@ class VueModelPicker(ModelPickerLogic, v4.VMenu):
                     )
                     v4.VAlert(
                         v_if=f"{selected}?.kind === 'claude-code'",
-                        text="Uses the Claude login on the machine running the app. Sign in once there with: claude, then /login.",
+                        text="Uses the Claude login on the machine running the app. Sign in once there with: python -m trame_llm.claude_code login",
                         type="info",
                         variant="tonal",
                         density="compact",

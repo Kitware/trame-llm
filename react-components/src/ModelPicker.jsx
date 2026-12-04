@@ -62,7 +62,7 @@ export default function ModelPicker({
             </label>
           ) : null}
           {selected?.kind === "claude-code" ? (
-            <div className="tlm-note">Uses the Claude login on the machine running the app. Sign in once there with: claude, then /login.</div>
+            <div className="tlm-note">Uses the Claude login on the machine running the app. Sign in once there with: python -m trame_llm.claude_code login</div>
           ) : (
           <label className="tlm-field">
             <span>API key</span>

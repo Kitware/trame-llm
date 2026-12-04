@@ -5,10 +5,19 @@ registered in the app's process are wrapped as SDK tools that call back into
 the client, and servers reached by URL are handed to Claude Code directly.
 Claude Code's own tools (shell, files, web) are switched off, and the user's
 Claude Code settings are not loaded.
+
+Sign in on the machine that runs the app with the Claude Code bundled in the
+SDK:
+
+    python -m trame_llm.claude_code login | status | logout | setup-token
 """
 
 import re
+import shutil
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 from .core import ProgressType
 
@@ -16,8 +25,14 @@ SESSION_ROLE = "claude-code"  # not in core.CHAT_ROLES
 MODELS = ["sonnet", "opus", "haiku"]
 NOT_SIGNED_IN = (
     "Claude Code is not signed in on the machine running the app. "
-    "Sign in there once with: claude, then /login."
+    "Sign in there once with: python -m trame_llm.claude_code login"
 )
+COMMANDS = {
+    "login": ["auth", "login"],
+    "status": ["auth", "status"],
+    "logout": ["auth", "logout"],
+    "setup-token": ["setup-token"],
+}
 
 
 def available() -> bool:
@@ -175,3 +190,29 @@ async def run_turn(client, user_message, messages, report):
     except ResultError as e:
         if not failed:
             report(ProgressType.ERROR, str(e))
+
+
+def cli_path() -> str | None:
+    """The Claude Code bundled with the SDK, else one on the PATH."""
+    try:
+        import claude_agent_sdk
+    except ImportError:
+        return shutil.which("claude")
+    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    return str(bundled) if bundled.exists() else shutil.which("claude")
+
+
+def main(argv=None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv) or ["status"]
+    if args[0] not in COMMANDS:
+        print(f"usage: python -m trame_llm.claude_code [{' | '.join(COMMANDS)}]")
+        return 2
+    path = cli_path()
+    if path is None:
+        print("Claude Code not found: pip install 'trame-llm[claude]'")
+        return 1
+    return subprocess.call([path, *COMMANDS[args[0]], *args[1:]])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
